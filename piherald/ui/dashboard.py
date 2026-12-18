@@ -31,7 +31,7 @@ from piherald.formatters import (
 from piherald.geocode import place_query_changed
 from piherald.models import DayPoint, HourPoint, Snapshot, SunTimes
 from piherald.plots import band_weights, horizon_title
-from piherald.ui.glyphs import WeatherGlyph
+from piherald.ui.glyphs import WeatherIcon
 from piherald.ui.mapview import MapWidget
 from piherald.ui.theme import MUTED, TEXT, WARN, design_px
 from piherald.wmo import weather_accent, weather_name
@@ -47,9 +47,17 @@ class Card(BoxLayout):
     background_source = StringProperty("")
     background_opacity = NumericProperty(0.55)
     _image_set = "gnome-weather"
+    _icon_set = "kivy"
 
     def set_image_set(self, name: str) -> None:
         self._image_set = name
+
+    def set_icon_set(self, name: str) -> None:
+        self._icon_set = name
+        self._refresh_icons()
+
+    def _refresh_icons(self) -> None:
+        return None
 
 
 class Chip(Label):
@@ -241,7 +249,7 @@ class CurrentCard(Card):
         self._apply_background()
         self.accent = weather_accent(current.weather_code)
         self.ids.place_label.show_place(snap.place)
-        self.ids.now_glyph.code = current.weather_code
+        self._refresh_icons()
         self.ids.temp_label.text = format_temp(current.temperature, snap.units, with_unit=True)
         self.ids.condition_label.text = weather_name(current.weather_code)
         feels = format_temp(current.apparent_temperature, snap.units, with_unit=True)
@@ -345,6 +353,12 @@ class CurrentCard(Card):
         path = background_path(self._weather_code, self._night, self._image_set)
         self.background_source = "" if path is None else str(path)
 
+    def _refresh_icons(self) -> None:
+        if "now_glyph" not in self.ids:
+            return
+        code = -1 if self._weather_code is None else self._weather_code
+        self.ids.now_glyph.present(code, self._night, self._icon_set)
+
 
 class HourlyCard(Card):
     def __init__(self, **kwargs):
@@ -356,6 +370,10 @@ class HourlyCard(Card):
     def apply_face(self, face: CardFace) -> None:
         self._face = face
         self._restyle_title()
+        if self._snap is not None:
+            self.show(self._snap)
+
+    def _refresh_icons(self) -> None:
         if self._snap is not None:
             self.show(self._snap)
 
@@ -372,7 +390,9 @@ class HourlyCard(Card):
             return
         now = datetime.now(ZoneInfo(snap.timezone))
         for point in snap.hourly:
-            row.add_widget(_hour_column(point, snap.units, now, self._face, snap.sun, self._image_set))
+            row.add_widget(
+                _hour_column(point, snap.units, now, self._face, snap.sun, self._image_set, self._icon_set)
+            )
 
     def _restyle_title(self) -> None:
         if self._face is not None:
@@ -399,6 +419,10 @@ class DailyCard(Card):
         if self._snap is not None:
             self.show(self._snap)
 
+    def _refresh_icons(self) -> None:
+        if self._snap is not None:
+            self.show(self._snap)
+
     def set_days(self, count: int) -> None:
         self.ids.title.text = horizon_title(count, "day")
 
@@ -411,7 +435,7 @@ class DailyCard(Card):
             row.add_widget(_note("Daily forecast is unavailable", self._face))
             return
         for point in snap.daily:
-            row.add_widget(_day_column(point, snap.units, self._face, self._image_set))
+            row.add_widget(_day_column(point, snap.units, self._face, self._image_set, self._icon_set))
 
     def _restyle_title(self) -> None:
         if self._face is not None:
@@ -446,9 +470,9 @@ class Dashboard(BoxLayout):
     def configure_cards(self, cards: CardsConfig) -> None:
         """Apply type, show the configured plots, and style the map."""
         self._cards = cards
-        self.ids.now_card.set_image_set(cards.background_set)
-        self.ids.hourly_card.set_image_set(cards.background_set)
-        self.ids.daily_card.set_image_set(cards.background_set)
+        for card in (self.ids.now_card, self.ids.hourly_card, self.ids.daily_card):
+            card.set_image_set(cards.background_set)
+            card.set_icon_set(cards.icon_set)
         self.ids.hourly_card.set_hours(cards.hours)
         self.ids.daily_card.set_days(cards.days)
         top, daily, daily_plot = band_weights(cards.hourly_plot is not None, cards.daily_plot is not None)
@@ -559,27 +583,29 @@ def _hour_column(
     face: CardFace | None,
     sun: SunTimes | None = None,
     image_set: str = "gnome-weather",
+    icon_set: str = "kivy",
 ) -> BoxLayout:
     column = BoxLayout(orientation="vertical", spacing=dp(4))
+    night = sun is not None and is_night(point.time, sun.sunrise, sun.sunset)
     if face is not None and face.background and sun is not None:
         _paint_photo(
             column,
             point.weather_code,
-            is_night(point.time, sun.sunrise, sun.sunset),
+            night,
             face.background_opacity,
             image_set,
         )
     hour = "Now" if point.time.date() == now.date() and point.time.hour == now.hour else point.time.strftime("%H")
     if face is None:
         column.add_widget(_fitted(hour, dp(22), sp(15), MUTED))
-        column.add_widget(WeatherGlyph(code=point.weather_code, size_hint_y=1))
+        column.add_widget(_weather_icon(point.weather_code, icon_set, night))
         column.add_widget(_fitted(format_temp(point.temperature, units), dp(22), sp(16), TEXT))
         column.add_widget(_fitted(format_pop(point.precip_probability), dp(18), sp(12), MUTED))
         return column
     base = design_px(face.size)
     pop = max(design_px(11), base * 0.85)
     column.add_widget(_fitted(hour, base * 1.35, base, list(face.labelcolor), face.font))
-    column.add_widget(WeatherGlyph(code=point.weather_code, size_hint_y=1))
+    column.add_widget(_weather_icon(point.weather_code, icon_set, night))
     column.add_widget(_fitted(format_temp(point.temperature, units), base * 1.35, base, list(face.textcolor), face.font))
     column.add_widget(_fitted(format_pop(point.precip_probability), pop * 1.35, pop, list(face.labelcolor), face.font))
     return column
@@ -590,13 +616,14 @@ def _day_column(
     units: str,
     face: CardFace | None,
     image_set: str = "gnome-weather",
+    icon_set: str = "kivy",
 ) -> BoxLayout:
     column = BoxLayout(orientation="vertical", spacing=dp(6))
     if face is not None and face.background:
         _paint_photo(column, point.weather_code, False, face.background_opacity, image_set)
     if face is None:
         column.add_widget(_fitted(point.date.strftime("%a"), dp(28), sp(20), TEXT))
-        column.add_widget(WeatherGlyph(code=point.weather_code, size_hint_y=1))
+        column.add_widget(_weather_icon(point.weather_code, icon_set, False))
         column.add_widget(_fitted(format_temp(point.temp_max, units), dp(28), sp(22), TEXT))
         column.add_widget(_fitted(format_temp(point.temp_min, units), dp(24), sp(18), MUTED))
         column.add_widget(_fitted(format_precip(point.precip, units), dp(22), sp(15), MUTED))
@@ -604,11 +631,16 @@ def _day_column(
     base = design_px(face.size)
     small = max(design_px(11), base * 0.9)
     column.add_widget(_fitted(point.date.strftime("%a"), base * 1.45, base * 1.15, list(face.textcolor), face.font))
-    column.add_widget(WeatherGlyph(code=point.weather_code, size_hint_y=1))
+    column.add_widget(_weather_icon(point.weather_code, icon_set, False))
     column.add_widget(_fitted(format_temp(point.temp_max, units), base * 1.45, base * 1.2, list(face.textcolor), face.font))
     column.add_widget(_fitted(format_temp(point.temp_min, units), base * 1.3, base, list(face.labelcolor), face.font))
     column.add_widget(_fitted(format_precip(point.precip, units), small * 1.35, small, list(face.labelcolor), face.font))
     return column
+
+
+def _weather_icon(code: int, icon_set: str, night: bool) -> WeatherIcon:
+    """Night hours use a night file when the selected set has one."""
+    return WeatherIcon(code=code, night=night, icon_set=icon_set, size_hint_y=1)
 
 
 def _paint_photo(column: BoxLayout, code: int, night: bool, opacity: float, image_set: str) -> None:

@@ -46,11 +46,16 @@ news:
 # Type, forecast plots, and the map. See docs/card_configs.txt.
 # Drop a plot key to hide that plot. brightness 1 is the tile as served.
 # A plot's font and size are its own. Leave them out to copy the forecast card.
-# background_set names a directory under data/. gnome-weather is the default set.
+# background_set names a directory under data/backgrounds/. gnome-weather is the default set.
+# icon_set: kivy, gw-flat, gw-v1, gw-v2, or gw-v3.
+# kivy draws the built-in icons. Clear hours keep the sun.
+# The gw-* sets are the files in data/icons/. Night hours use the night drawing when that set has one.
+# gw-v1, gw-v2, and gw-v3 use the light drawings.
 # background 0 keeps the flat card. 1 shows the weather photograph.
 # background_opacity fades that photograph. Lower values leave more of the card, so the type is easier to read.
 cards:
   background_set: gnome-weather
+  icon_set: kivy
   current:
     font: Roboto
     size: 16

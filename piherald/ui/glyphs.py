@@ -6,9 +6,12 @@ import math
 
 from kivy.graphics import Color, Ellipse, InstructionGroup, Line
 from kivy.metrics import dp
-from kivy.properties import NumericProperty
+from kivy.properties import BooleanProperty, NumericProperty, StringProperty
+from kivy.uix.boxlayout import BoxLayout
+from kivy.uix.image import Image
 from kivy.uix.widget import Widget
 
+from piherald.icons import icon_png
 from piherald.wmo import weather_kind
 
 _SUN = (0.99, 0.80, 0.32, 1)
@@ -145,3 +148,40 @@ class WeatherGlyph(Widget):
 
     def _ellipse(self, cx: float, cy: float, rx: float, ry: float) -> None:
         self._drawing.add(Ellipse(pos=(cx - rx, cy - ry), size=(rx * 2, ry * 2)))
+
+
+class WeatherIcon(BoxLayout):
+    """A drawn kivy icon, or a file from the selected gw set."""
+
+    code = NumericProperty(-1)
+    night = BooleanProperty(False)
+    icon_set = StringProperty("kivy")
+
+    def __init__(self, **kwargs):
+        self._batch = False
+        super().__init__(**kwargs)
+        self.bind(code=self._sync, night=self._sync, icon_set=self._sync)
+        self._sync()
+
+    def present(self, code: int, night: bool, icon_set: str) -> None:
+        self._batch = True
+        self.code = code
+        self.night = night
+        self.icon_set = icon_set
+        self._batch = False
+        self._sync()
+
+    def _sync(self, *_args) -> None:
+        if self._batch:
+            return
+        self.clear_widgets()
+        if self.icon_set == "kivy" or self.code < 0:
+            self.add_widget(WeatherGlyph(code=self.code, size_hint=(1, 1)))
+            return
+        path = icon_png(self.icon_set, int(self.code), bool(self.night))
+        if path is None:
+            self.add_widget(WeatherGlyph(code=self.code, size_hint=(1, 1)))
+            return
+        self.add_widget(
+            Image(source=str(path), size_hint=(1, 1), fit_mode="contain", mipmap=True)
+        )

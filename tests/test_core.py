@@ -7,6 +7,7 @@ from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
 from piherald.backgrounds import background_path, is_night
+from piherald.icons import icon_svg, rasterize_svg
 from piherald.boot import (
     UsageError,
     news_cache_only,
@@ -881,7 +882,19 @@ class CardConfigTests(unittest.TestCase):
         self.assertEqual(omitted.cards.background_set, "gnome-weather")
         with self.assertRaises(ConfigError) as missing:
             self._load("cards:\n  background_set: missing-pictures\n")
-        self.assertIn("data/", str(missing.exception))
+        self.assertIn("data/backgrounds/", str(missing.exception))
+
+    def test_icon_set_selects_kivy_or_a_gw_directory(self):
+        cfg = self._load("cards:\n  icon_set: kivy\n")
+        self.assertEqual(cfg.cards.icon_set, "kivy")
+        omitted = self._load("cards:\n  current:\n    size: 16\n")
+        self.assertEqual(omitted.cards.icon_set, "kivy")
+        for name in ("gw-flat", "gw-v1", "gw-v2", "gw-v3"):
+            chosen = self._load(f"cards:\n  icon_set: {name}\n")
+            self.assertEqual(chosen.cards.icon_set, name)
+        with self.assertRaises(ConfigError) as other:
+            self._load("cards:\n  icon_set: google\n")
+        self.assertIn("gw-v1", str(other.exception))
 
     def test_suggestion_list_form_and_typo_keys(self):
         cfg = self._load(
@@ -1381,6 +1394,56 @@ class BackgroundTests(unittest.TestCase):
         self.assertTrue(is_night(late, sunrise, sunset))
         self.assertTrue(is_night(early, sunrise, sunset))
         self.assertFalse(is_night(late, None, sunset))
+
+
+class IconTests(unittest.TestCase):
+    def test_night_file_follows_the_set(self):
+        cases = (
+            ("gw-flat", 0, "clear_day.svg", "clear_night.svg"),
+            ("gw-flat", 1, "mostly_clear_day.svg", "mostly_clear_night.svg"),
+            ("gw-flat", 2, "partly_cloudy_day.svg", "partly_cloudy_night.svg"),
+            ("gw-flat", 45, "haze_fog_dust_smoke.svg", "haze_fog_dust_smoke.svg"),
+            ("gw-flat", 61, "scattered_showers_day.svg", "scattered_showers_night.svg"),
+            ("gw-flat", 63, "showers_rain.svg", "showers_rain.svg"),
+            ("gw-flat", 66, "icy.svg", "icy.svg"),
+            ("gw-flat", 73, "showers_snow.svg", "showers_snow.svg"),
+            ("gw-flat", 85, "scattered_snow_showers_day.svg", "scattered_snow_showers_night.svg"),
+            ("gw-flat", 95, "isolated_scattered_thunderstorms_day.svg", "isolated_scattered_thunderstorms_night.svg"),
+            ("gw-v1", 0, "clear_day.svg", "clear_night.svg"),
+            ("gw-v1", 1, "partly_cloudy_day.svg", "mostly_clear_night.svg"),
+            ("gw-v1", 2, "partly_cloudy_day.svg", "partly_cloudy_night.svg"),
+            ("gw-v1", 45, "haze_fog.svg", "haze_fog.svg"),
+            ("gw-v1", 80, "scattered_rain_showers_day.svg", "scattered_rain_showers_night.svg"),
+            ("gw-v1", 73, "snow_showers.svg", "snow_showers.svg"),
+            ("gw-v1", 95, "thunderstorms_day.svg", "thunderstorms_night.svg"),
+            ("gw-v2", 63, "rain_showers.svg", "rain_showers.svg"),
+            ("gw-v2", 96, "strong_thunderstorms.svg", "strong_thunderstorms.svg"),
+            ("gw-v3", 73, "scattered_snow_showers_day.svg", "scattered_snow_showers_night.svg"),
+            ("gw-v3", 95, "thunderstorms_day.svg", "thunderstorms_night.svg"),
+        )
+        for icon_set, code, day, night in cases:
+            self.assertEqual(icon_svg(icon_set, code, False).name, day, (icon_set, code))
+            self.assertEqual(icon_svg(icon_set, code, True).name, night, (icon_set, code))
+
+    def test_every_code_resolves_to_a_file(self):
+        codes = (
+            0, 1, 2, 3, 45, 48, 51, 53, 55, 56, 57, 61, 63, 65, 66, 67,
+            71, 73, 75, 77, 80, 81, 82, 85, 86, 95, 96, 99, 999,
+        )
+        for icon_set in ("gw-flat", "gw-v1", "gw-v2", "gw-v3"):
+            for code in codes:
+                for night in (False, True):
+                    path = icon_svg(icon_set, code, night)
+                    self.assertTrue(path.is_file(), path)
+        self.assertIsNone(icon_svg("kivy", 0, True))
+
+    def test_flat_dip_units_rasterize(self):
+        svg = icon_svg("gw-flat", 0, True)
+        with tempfile.TemporaryDirectory() as directory:
+            dest = Path(directory) / "moon.png"
+            rasterize_svg(svg, dest)
+            self.assertGreater(dest.stat().st_size, 1000)
+            self.assertEqual(dest.read_bytes()[:8], b"\x89PNG\r\n\x1a\n")
 
 
 if __name__ == "__main__":

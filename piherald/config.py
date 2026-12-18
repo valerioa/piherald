@@ -121,6 +121,7 @@ class CardsConfig:
     brightness: float = _DEFAULT_BRIGHTNESS
     radar_transparency: float = _DEFAULT_RADAR_TRANSPARENCY
     background_set: str = "gnome-weather"
+    icon_set: str = "kivy"
 
 
 @dataclass(frozen=True)
@@ -510,7 +511,7 @@ def _cards(section: object) -> CardsConfig:
     plots: dict[str, PlotSpec | None] = {"hourly": None, "daily": None}
     for key in section:
         name = str(key).strip().lower()
-        if name in {"map", "maps", "background_set"}:
+        if name in {"map", "maps", "background_set", "icon_set"}:
             continue
         if name in _CARD_KEYS:
             slot = _CARD_KEYS[name]
@@ -554,7 +555,24 @@ def _cards(section: object) -> CardsConfig:
         brightness=brightness,
         radar_transparency=transparency,
         background_set=_background_set(section),
+        icon_set=_icon_set(section),
     )
+
+
+def _icon_set(section: dict) -> str:
+    from piherald.icons import icon_set_name
+
+    try:
+        return icon_set_name(_field(section, "icon_set", None))
+    except ValueError as exc:
+        if str(exc) == "missing":
+            name = str(_field(section, "icon_set", "")).strip()
+            raise ConfigError(
+                f"cards.icon_set {name!r} is not a directory under data/icons/."
+            ) from None
+        raise ConfigError(
+            "cards.icon_set must be kivy, gw-flat, gw-v1, gw-v2, or gw-v3."
+        ) from None
 
 
 def _background_set(section: dict) -> str:
@@ -565,8 +583,10 @@ def _background_set(section: dict) -> str:
     except ValueError as exc:
         if str(exc) == "missing":
             name = str(_field(section, "background_set", "")).strip()
-            raise ConfigError(f"cards.background_set {name!r} is not a directory under data/.") from None
-        raise ConfigError("cards.background_set must be a directory name under data/.") from None
+            raise ConfigError(
+                f"cards.background_set {name!r} is not a directory under data/backgrounds/."
+            ) from None
+        raise ConfigError("cards.background_set must be a directory name under data/backgrounds/.") from None
 
 
 def _map_block(section: dict) -> dict | None:

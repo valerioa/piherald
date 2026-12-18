@@ -1,4 +1,6 @@
 # Python 3.14.
+# libcairo2 is required for the gw-* icon sets.
 kivy>=2.3.1
 requests>=2.31
 PyYAML>=6
+cairosvg>=2.7
