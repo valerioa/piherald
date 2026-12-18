@@ -89,11 +89,17 @@ class CardFace:
     size: int = 16
     textcolor: tuple[float, float, float, float] = _DEFAULT_COLOR
     labelcolor: tuple[float, float, float, float] = (64 / 255, 224 / 255, 208 / 255, 1.0)
+    background: int = 0
+    background_opacity: float = 0.55
 
 
 @dataclass(frozen=True)
 class PlotSpec:
-    """One forecast plot. ``value`` is the y axis and ``step`` is the x axis."""
+    """One forecast plot. ``value`` is the y axis and ``step`` is the x axis.
+
+    ``face.font`` and ``face.size`` come from the plot stanza. Omitted keys
+    copy the matching forecast card.
+    """
 
     value: str
     step: int
@@ -114,6 +120,7 @@ class CardsConfig:
     days: int = 5
     brightness: float = _DEFAULT_BRIGHTNESS
     radar_transparency: float = _DEFAULT_RADAR_TRANSPARENCY
+    background_set: str = "gnome-weather"
 
 
 @dataclass(frozen=True)
@@ -503,7 +510,7 @@ def _cards(section: object) -> CardsConfig:
     plots: dict[str, PlotSpec | None] = {"hourly": None, "daily": None}
     for key in section:
         name = str(key).strip().lower()
-        if name in {"map", "maps"}:
+        if name in {"map", "maps", "background_set"}:
             continue
         if name in _CARD_KEYS:
             slot = _CARD_KEYS[name]
@@ -546,7 +553,20 @@ def _cards(section: object) -> CardsConfig:
         days=day_count,
         brightness=brightness,
         radar_transparency=transparency,
+        background_set=_background_set(section),
     )
+
+
+def _background_set(section: dict) -> str:
+    from piherald.backgrounds import image_set_name
+
+    try:
+        return image_set_name(_field(section, "background_set", None))
+    except ValueError as exc:
+        if str(exc) == "missing":
+            name = str(_field(section, "background_set", "")).strip()
+            raise ConfigError(f"cards.background_set {name!r} is not a directory under data/.") from None
+        raise ConfigError("cards.background_set must be a directory name under data/.") from None
 
 
 def _map_block(section: dict) -> dict | None:
@@ -625,7 +645,36 @@ def _face_from(mapping: dict, name: str, fallback: CardFace) -> CardFace:
         labelcolor = fallback.labelcolor
     else:
         labelcolor = _color(label_value, f"{name}.labelcolor")
-    return CardFace(font=font, size=size, textcolor=textcolor, labelcolor=labelcolor)
+    raw_background = _field(mapping, "background", None)
+    if raw_background is None or raw_background == "":
+        background = fallback.background
+    else:
+        background = _whole(
+            raw_background,
+            f"{name}.background",
+            0,
+            1,
+            "0 keeps the flat card and 1 shows the weather photograph.",
+        )
+    raw_opacity = _field(mapping, "background_opacity", None)
+    if raw_opacity is None or raw_opacity == "":
+        background_opacity = fallback.background_opacity
+    else:
+        background_opacity = _bounded_float(
+            raw_opacity,
+            f"{name}.background_opacity",
+            0.0,
+            1.0,
+            "0 hides the photograph and 1 shows it at full strength.",
+        )
+    return CardFace(
+        font=font,
+        size=size,
+        textcolor=textcolor,
+        labelcolor=labelcolor,
+        background=background,
+        background_opacity=background_opacity,
+    )
 
 
 def _plot(mapping: dict, name: str, span: str, sibling: CardFace | None) -> PlotSpec:
@@ -683,7 +732,13 @@ def _pick(mapping: dict, names: tuple[str, ...], default: object) -> object:
     return default
 
 
-def _bounded_float(value: object, name: str, low: float, high: float) -> float:
+def _bounded_float(
+    value: object,
+    name: str,
+    low: float,
+    high: float,
+    note: str = "",
+) -> float:
     if isinstance(value, bool):
         raise ConfigError(f"{name} must be a number from {low:g} to {high:g}.")
     try:
@@ -696,7 +751,8 @@ def _bounded_float(value: object, name: str, low: float, high: float) -> float:
                 f"{name} must be between {low:g} and {high:g}. "
                 "1 is the map tile as served, and higher values lighten it."
             )
-        raise ConfigError(f"{name} must be between {low:g} and {high:g}. 0 is opaque and 1 is invisible.")
+        detail = note or "0 is opaque and 1 is invisible."
+        raise ConfigError(f"{name} must be between {low:g} and {high:g}. {detail}")
     return number
 
 

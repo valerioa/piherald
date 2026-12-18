@@ -45,30 +45,45 @@ news:
 
 # Type, forecast plots, and the map. See docs/card_configs.txt.
 # Drop a plot key to hide that plot. brightness 1 is the tile as served.
+# A plot's font and size are its own. Leave them out to copy the forecast card.
+# background_set names a directory under data/. gnome-weather is the default set.
+# background 0 keeps the flat card. 1 shows the weather photograph.
+# background_opacity fades that photograph. Lower values leave more of the card, so the type is easier to read.
 cards:
+  background_set: gnome-weather
   current:
     font: Roboto
     size: 16
     textcolor: white
     labelcolor: turquoise
+    background: 1
+    background_opacity: 0.55
   nexthours:
     hours: 12
     font: Roboto
     size: 16
     textcolor: white
     labelcolor: turquoise
+    background: 1
+    background_opacity: 0.55
   nexthours_plot:
     value: temperature
     frequency: 1h
+    font: Roboto
+    size: 16
   nextdays:
     days: 5
     font: Roboto
     size: 16
     textcolor: white
     labelcolor: turquoise
+    background: 1
+    background_opacity: 0.55
   nextdays_plot:
     value: temperature
     frequency: 1d
+    font: Roboto
+    size: 16
   map:
     brightness: 1.8
     radar_transparency: 0.47

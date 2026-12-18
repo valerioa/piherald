@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from kivy.core.window import Window
-from kivy.graphics import Color, Line
+from kivy.graphics import Color, InstructionGroup, Line
 from kivy.uix.label import Label
 from kivy.uix.widget import Widget
 
@@ -29,6 +29,10 @@ class LineChart(Widget):
         self._xlabels: list[Label] = []
         self._note = _axis_label("", self._tick_px, self._label, self._font)
         self._note.opacity = 0
+        # Lines live in their own group. Clearing the widget canvas would
+        # detach the tick labels, and a later resize would leave them blank.
+        self._lines = InstructionGroup()
+        self.canvas.add(self._lines)
         self.add_widget(self._note)
         self.bind(pos=self._redraw, size=self._redraw)
 
@@ -41,7 +45,7 @@ class LineChart(Widget):
         self._redraw()
 
     def _redraw(self, *_args) -> None:
-        self.canvas.clear()
+        self._lines.clear()
         self._hide(self._ylabels)
         self._hide(self._xlabels)
         chart = self.chart
@@ -81,21 +85,20 @@ class LineChart(Widget):
         ticks = [tick for tick in nice_ticks(low, high, chart.y_kind) if low - 1e-6 <= tick <= high + 1e-6]
         grid = (self._label[0], self._label[1], self._label[2], 0.28)
         colors = (self._text, self._label)
-        with self.canvas:
-            Color(*grid)
-            for tick in ticks:
-                yy = y_of(tick)
-                Line(points=[x0, yy, x1, yy], width=1)
-            for index, series in enumerate(chart.series):
-                Color(*(colors[index % len(colors)]))
-                segment: list[float] = []
-                for point_index, value in enumerate(series.values):
-                    if value is None:
-                        _stroke(segment)
-                        segment = []
-                        continue
-                    segment.extend((x_of(point_index), y_of(value)))
-                _stroke(segment)
+        self._lines.add(Color(*grid))
+        for tick in ticks:
+            yy = y_of(tick)
+            self._lines.add(Line(points=[x0, yy, x1, yy], width=1))
+        for index, series in enumerate(chart.series):
+            self._lines.add(Color(*(colors[index % len(colors)])))
+            segment: list[float] = []
+            for point_index, value in enumerate(series.values):
+                if value is None:
+                    _stroke(self._lines, segment)
+                    segment = []
+                    continue
+                segment.extend((x_of(point_index), y_of(value)))
+            _stroke(self._lines, segment)
         self._place_y(ticks, y_of, x0, left, tick_px, y0, y1)
         self._place_x(chart.labels, x_of, y0, tick_px, x1 - x0)
 
@@ -244,12 +247,12 @@ def _tick_text(kind: str, value: float) -> str:
     return f"{value:.1f}"
 
 
-def _stroke(segment: list[float]) -> None:
+def _stroke(group: InstructionGroup, segment: list[float]) -> None:
     if len(segment) >= 4:
-        Line(points=segment, width=1.6)
+        group.add(Line(points=segment, width=1.6))
     elif len(segment) == 2:
         x, y = segment
-        Line(points=[x - 3, y, x + 3, y], width=1.6)
+        group.add(Line(points=[x - 3, y, x + 3, y], width=1.6))
 
 
 def _axis_label(text: str, font_size: float, color, font_name: str) -> Label:

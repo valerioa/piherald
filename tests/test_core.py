@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
+from piherald.backgrounds import background_path, is_night
 from piherald.boot import (
     UsageError,
     news_cache_only,
@@ -811,6 +812,77 @@ class CardConfigTests(unittest.TestCase):
         self.assertEqual(cards.brightness, 1.8)
         self.assertAlmostEqual(cards.radar_transparency, 0.47)
 
+    def test_plot_font_and_size_override_the_forecast_card(self):
+        cfg = self._load(
+            "\n".join(
+                [
+                    "cards:",
+                    "  nexthours_plot:",
+                    "    value: temperature",
+                    "    font: Georgia",
+                    "    size: 22",
+                    "  nexthours:",
+                    "    font: Helvetica",
+                    "    size: 18",
+                    "  nextdays:",
+                    "    font: Roboto",
+                    "    size: 16",
+                    "  nextdays_plot:",
+                    "    value: temperature",
+                    "    font: Nimbus Sans",
+                    "    size: 12",
+                ]
+            )
+        )
+        cards = cfg.cards
+        self.assertEqual(cards.hourly.font, "Helvetica")
+        self.assertEqual(cards.hourly.size, 18)
+        self.assertEqual(cards.hourly_plot.face.font, "Georgia")
+        self.assertEqual(cards.hourly_plot.face.size, 22)
+        self.assertEqual(cards.hourly_plot.face.textcolor, cards.hourly.textcolor)
+        self.assertEqual(cards.daily.font, "Roboto")
+        self.assertEqual(cards.daily.size, 16)
+        self.assertEqual(cards.daily_plot.face.font, "Nimbus Sans")
+        self.assertEqual(cards.daily_plot.face.size, 12)
+        self.assertEqual(cards.daily_plot.face.labelcolor, cards.daily.labelcolor)
+
+    def test_background_is_off_until_set(self):
+        cfg = self._load(
+            "\n".join(
+                [
+                    "cards:",
+                    "  current:",
+                    "    background: 1",
+                    "    background_opacity: 0.3",
+                    "  nexthours:",
+                    "    background: 0",
+                    "  nextdays:",
+                    "    size: 16",
+                ]
+            )
+        )
+        self.assertEqual(cfg.cards.current.background, 1)
+        self.assertAlmostEqual(cfg.cards.current.background_opacity, 0.3)
+        self.assertEqual(cfg.cards.hourly.background, 0)
+        self.assertAlmostEqual(cfg.cards.hourly.background_opacity, 0.55)
+        self.assertEqual(cfg.cards.daily.background, 0)
+        self.assertAlmostEqual(cfg.cards.daily.background_opacity, 0.55)
+        with self.assertRaises(ConfigError) as raised:
+            self._load("cards:\n  current:\n    background: 2\n")
+        self.assertIn("photograph", str(raised.exception))
+        with self.assertRaises(ConfigError) as opaque:
+            self._load("cards:\n  nexthours:\n    background_opacity: 1.4\n")
+        self.assertIn("full strength", str(opaque.exception))
+
+    def test_background_set_selects_a_data_directory(self):
+        cfg = self._load("cards:\n  background_set: grok-generated\n")
+        self.assertEqual(cfg.cards.background_set, "grok-generated")
+        omitted = self._load("cards:\n  current:\n    size: 16\n")
+        self.assertEqual(omitted.cards.background_set, "gnome-weather")
+        with self.assertRaises(ConfigError) as missing:
+            self._load("cards:\n  background_set: missing-pictures\n")
+        self.assertIn("data/", str(missing.exception))
+
     def test_suggestion_list_form_and_typo_keys(self):
         cfg = self._load(
             "\n".join(
@@ -1281,6 +1353,34 @@ class QuotaTests(unittest.TestCase):
             get.assert_not_called()
             self.assertIn("call limit", str(caught.exception))
             self.assertNotIn("secret", str(caught.exception))
+
+
+class BackgroundTests(unittest.TestCase):
+    def test_each_state_has_a_photograph(self):
+        self.assertEqual(background_path(0, False).name, "weather-clear.jpg")
+        self.assertEqual(background_path(0, True).name, "weather-clear-night.jpg")
+        self.assertEqual(background_path(2, True).name, "weather-few-clouds-night.jpg")
+        self.assertEqual(background_path(3, True).name, "weather-overcast.jpg")
+        self.assertEqual(background_path(45, False).name, "weather-fog.jpg")
+        self.assertEqual(background_path(63, True).name, "weather-showers.jpg")
+        self.assertEqual(background_path(73, False).name, "weather-snow.jpg")
+        self.assertEqual(background_path(95, False).name, "weather-storm.jpg")
+        grok = background_path(0, False, "grok-generated")
+        gnome = background_path(0, False, "gnome-weather")
+        self.assertEqual(grok.name, "weather-clear.jpg")
+        self.assertNotEqual(grok.parent, gnome.parent)
+
+    def test_night_follows_sunrise_and_sunset(self):
+        zone = ZoneInfo("America/New_York")
+        sunrise = datetime(2026, 6, 21, 5, 30, tzinfo=zone)
+        sunset = datetime(2026, 6, 21, 20, 30, tzinfo=zone)
+        noon = datetime(2026, 6, 21, 12, 0, tzinfo=zone)
+        late = datetime(2026, 6, 21, 21, 0, tzinfo=zone)
+        early = datetime(2026, 6, 21, 4, 0, tzinfo=zone)
+        self.assertFalse(is_night(noon, sunrise, sunset))
+        self.assertTrue(is_night(late, sunrise, sunset))
+        self.assertTrue(is_night(early, sunrise, sunset))
+        self.assertFalse(is_night(late, None, sunset))
 
 
 if __name__ == "__main__":

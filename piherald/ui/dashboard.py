@@ -6,10 +6,10 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from kivy.core.window import Window
-from kivy.graphics import Color, Line
+from kivy.graphics import Color, Line, Rectangle
 from kivy.lang import Builder
 from kivy.metrics import dp, sp
-from kivy.properties import ListProperty
+from kivy.properties import ListProperty, NumericProperty, StringProperty
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.button import Button
 from kivy.uix.label import Label
@@ -17,6 +17,7 @@ from kivy.uix.textinput import TextInput
 from kivy.uix.vkeyboard import VKeyboard
 from kivy.uix.widget import Widget
 
+from piherald.backgrounds import background_path, is_night
 from piherald.config import CardFace, CardsConfig
 from piherald.formatters import (
     format_clock,
@@ -28,7 +29,7 @@ from piherald.formatters import (
     short_place,
 )
 from piherald.geocode import place_query_changed
-from piherald.models import DayPoint, HourPoint, Snapshot
+from piherald.models import DayPoint, HourPoint, Snapshot, SunTimes
 from piherald.plots import band_weights, horizon_title
 from piherald.ui.glyphs import WeatherGlyph
 from piherald.ui.mapview import MapWidget
@@ -43,7 +44,12 @@ _loaded = False
 
 
 class Card(BoxLayout):
-    pass
+    background_source = StringProperty("")
+    background_opacity = NumericProperty(0.55)
+    _image_set = "gnome-weather"
+
+    def set_image_set(self, name: str) -> None:
+        self._image_set = name
 
 
 class Chip(Label):
@@ -199,6 +205,8 @@ class CurrentCard(Card):
         super().__init__(**kwargs)
         self._face: CardFace | None = None
         self._status_warning = False
+        self._weather_code: int | None = None
+        self._night = False
         self.place_query = None
         Window.bind(height=self._on_height)
 
@@ -224,6 +232,13 @@ class CurrentCard(Card):
 
     def show(self, snap: Snapshot) -> None:
         current = snap.current
+        self._weather_code = current.weather_code
+        self._night = is_night(
+            datetime.now(ZoneInfo(snap.timezone)),
+            snap.sun.sunrise,
+            snap.sun.sunset,
+        )
+        self._apply_background()
         self.accent = weather_accent(current.weather_code)
         self.ids.place_label.show_place(snap.place)
         self.ids.now_glyph.code = current.weather_code
@@ -319,6 +334,16 @@ class CurrentCard(Card):
         row_height = base * 1.55
         self.ids.facts.row_default_height = row_height
         self.ids.facts.height = row_height * 3
+        self._apply_background()
+
+    def _apply_background(self) -> None:
+        face = self._face
+        if face is None or not face.background or self._weather_code is None:
+            self.background_source = ""
+            return
+        self.background_opacity = face.background_opacity
+        path = background_path(self._weather_code, self._night, self._image_set)
+        self.background_source = "" if path is None else str(path)
 
 
 class HourlyCard(Card):
@@ -347,7 +372,7 @@ class HourlyCard(Card):
             return
         now = datetime.now(ZoneInfo(snap.timezone))
         for point in snap.hourly:
-            row.add_widget(_hour_column(point, snap.units, now, self._face))
+            row.add_widget(_hour_column(point, snap.units, now, self._face, snap.sun, self._image_set))
 
     def _restyle_title(self) -> None:
         if self._face is not None:
@@ -386,7 +411,7 @@ class DailyCard(Card):
             row.add_widget(_note("Daily forecast is unavailable", self._face))
             return
         for point in snap.daily:
-            row.add_widget(_day_column(point, snap.units, self._face))
+            row.add_widget(_day_column(point, snap.units, self._face, self._image_set))
 
     def _restyle_title(self) -> None:
         if self._face is not None:
@@ -421,6 +446,9 @@ class Dashboard(BoxLayout):
     def configure_cards(self, cards: CardsConfig) -> None:
         """Apply type, show the configured plots, and style the map."""
         self._cards = cards
+        self.ids.now_card.set_image_set(cards.background_set)
+        self.ids.hourly_card.set_image_set(cards.background_set)
+        self.ids.daily_card.set_image_set(cards.background_set)
         self.ids.hourly_card.set_hours(cards.hours)
         self.ids.daily_card.set_days(cards.days)
         top, daily, daily_plot = band_weights(cards.hourly_plot is not None, cards.daily_plot is not None)
@@ -524,8 +552,23 @@ class Dashboard(BoxLayout):
         self.ids.now_card.show_status(text, warning)
 
 
-def _hour_column(point: HourPoint, units: str, now: datetime, face: CardFace | None) -> BoxLayout:
+def _hour_column(
+    point: HourPoint,
+    units: str,
+    now: datetime,
+    face: CardFace | None,
+    sun: SunTimes | None = None,
+    image_set: str = "gnome-weather",
+) -> BoxLayout:
     column = BoxLayout(orientation="vertical", spacing=dp(4))
+    if face is not None and face.background and sun is not None:
+        _paint_photo(
+            column,
+            point.weather_code,
+            is_night(point.time, sun.sunrise, sun.sunset),
+            face.background_opacity,
+            image_set,
+        )
     hour = "Now" if point.time.date() == now.date() and point.time.hour == now.hour else point.time.strftime("%H")
     if face is None:
         column.add_widget(_fitted(hour, dp(22), sp(15), MUTED))
@@ -542,8 +585,15 @@ def _hour_column(point: HourPoint, units: str, now: datetime, face: CardFace | N
     return column
 
 
-def _day_column(point: DayPoint, units: str, face: CardFace | None) -> BoxLayout:
+def _day_column(
+    point: DayPoint,
+    units: str,
+    face: CardFace | None,
+    image_set: str = "gnome-weather",
+) -> BoxLayout:
     column = BoxLayout(orientation="vertical", spacing=dp(6))
+    if face is not None and face.background:
+        _paint_photo(column, point.weather_code, False, face.background_opacity, image_set)
     if face is None:
         column.add_widget(_fitted(point.date.strftime("%a"), dp(28), sp(20), TEXT))
         column.add_widget(WeatherGlyph(code=point.weather_code, size_hint_y=1))
@@ -559,6 +609,22 @@ def _day_column(point: DayPoint, units: str, face: CardFace | None) -> BoxLayout
     column.add_widget(_fitted(format_temp(point.temp_min, units), base * 1.3, base, list(face.labelcolor), face.font))
     column.add_widget(_fitted(format_precip(point.precip, units), small * 1.35, small, list(face.labelcolor), face.font))
     return column
+
+
+def _paint_photo(column: BoxLayout, code: int, night: bool, opacity: float, image_set: str) -> None:
+    path = background_path(code, night, image_set)
+    if path is None:
+        return
+    with column.canvas.before:
+        Color(1, 1, 1, opacity)
+        photo = Rectangle(source=str(path))
+
+    def _sync(*_args) -> None:
+        photo.pos = column.pos
+        photo.size = column.size
+
+    column.bind(pos=_sync, size=_sync)
+    _sync()
 
 
 def _fitted(text: str, height: float, font_size: float, color: list, font_name: str = "") -> Label:

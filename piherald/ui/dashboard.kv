@@ -18,6 +18,13 @@
             pos: self.x + 1, self.y + 1
             size: self.width - 2, self.height - 2
             radius: [15,]
+        Color:
+            rgba: (1, 1, 1, root.background_opacity) if root.background_source else (0, 0, 0, 0)
+        RoundedRectangle:
+            pos: self.x + 1, self.y + 1
+            size: self.width - 2, self.height - 2
+            radius: [15,]
+            source: root.background_source
 
 <Chip>:
     size_hint: None, None
