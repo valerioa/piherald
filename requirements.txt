@@ -1,0 +1,4 @@
+# Python 3.12 or 3.13.
+kivy>=2.3.1
+requests>=2.31
+PyYAML>=6

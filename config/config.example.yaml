@@ -1,0 +1,108 @@
+# Copy this file to config/config.yaml. Tokens stay on the machine.
+
+# Screen off and no API calls between these times. An overnight window wraps midnight.
+# 12-hour: 10:20PM to 5:05AM    24-hour: 22:00 to 06:42
+# A touch while it is dark wakes the screen for 5 minutes and refreshes.
+# Leave the line out to keep the screen on all day.
+sleeptime: 10:20PM to 5:05AM
+
+location:
+  latitude: 37.77
+  longitude: -122.42
+
+# metric: °C, hPa, millimeters. imperial: °F, inHg, inches.
+units: metric
+
+# How often the cards reload while the app is open.
+refresh_minutes: 10
+
+# One row is one call: /v1/news/{class}?locale=&language=&limit={stories}
+# The token is News.ApiToken below. class is top or all.
+# country is sent as locale (USA -> us). language is sent as a code (English -> en).
+# stories is 1 to 25 for that row. 25 is the basic-plan maximum. Leave it out for 3.
+# A higher limit is rejected and still counts as a call.
+# cache_hours 0 does not cache. News then refreshes with refresh_minutes.
+# Font, size, and color are per row and are not sent.
+# nrows: 0 leaves the dashboard as it is. See docs/news_tickers.txt.
+news:
+  cache_hours: 12
+  nrows: 0
+  rows:
+    - country: USA
+      language: English
+      class: top
+      stories: 3
+      font: Helvetica
+      size: 24
+      color: white
+    - country: Italy
+      language: Italian
+      class: top
+      stories: 3
+      font: Helvetica
+      size: 24
+      color: white
+
+# Type, forecast plots, and the map. See docs/card_configs.txt.
+# Drop a plot key to hide that plot. brightness 1 is the tile as served.
+cards:
+  current:
+    font: Roboto
+    size: 16
+    textcolor: white
+    labelcolor: turquoise
+  nexthours:
+    hours: 12
+    font: Roboto
+    size: 16
+    textcolor: white
+    labelcolor: turquoise
+  nexthours_plot:
+    value: temperature
+    frequency: 1h
+  nextdays:
+    days: 5
+    font: Roboto
+    size: 16
+    textcolor: white
+    labelcolor: turquoise
+  nextdays_plot:
+    value: temperature
+    frequency: 1d
+  map:
+    brightness: 1.8
+    radar_transparency: 0.47
+
+# Which service each card calls. See docs/api_config.yaml.
+# Leave Limit and TimeLimit empty for no local cap.
+# When both are set, that provider stops at Limit and resumes after one TimeLimit.
+# The old tokens: block still loads when a service block is left out.
+News:
+  Provider: thenewsapi
+  ApiToken: ""
+  Limit:
+  TimeLimit:
+
+Weather:
+  Provider: open-meteo
+  ApiToken: ""
+  Limit:
+  TimeLimit:
+
+Maps:
+  Provider: mapbox
+  ApiToken: ""
+  Limit:
+  TimeLimit:
+
+RadarMaps:
+  Provider: rainviewer
+  ApiToken: ""
+  Limit:
+  TimeLimit:
+
+Geocoding:
+  Provider: locationiq
+  ApiToken: ""
+  Limit:
+  TimeLimit:
