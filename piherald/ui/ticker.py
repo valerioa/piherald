@@ -7,8 +7,10 @@ import math
 import time
 
 from kivy.clock import Clock
+from kivy.core.text import Label as CoreLabel
 from kivy.core.window import Window
-from kivy.graphics import Color, Rectangle, RoundedRectangle, StencilPop, StencilPush, StencilUnUse, StencilUse
+from kivy.graphics import Color, PopMatrix, PushMatrix, Rectangle, RoundedRectangle, ScissorPop, ScissorPush, Translate
+from kivy.graphics.instructions import InstructionGroup
 from kivy.uix.label import Label
 from kivy.uix.widget import Widget
 
@@ -25,8 +27,27 @@ _PAD_X = 18.0
 _PAD_Y = 10.0
 _ROW_EXTRA = 28.0
 _LOOP_GAP = "      •      "
-# This Mac's OpenGL limit is 16384. A wider label is unloaded and draws nothing.
-_MAX_TEXTURE = 8192
+# Filled from the GPU once the window exists. The Pi 4 reports 4096.
+_TEXTURE_LIMIT = 0
+
+
+def _texture_limit() -> int:
+    """Widest texture this GPU can draw, with a small margin."""
+    global _TEXTURE_LIMIT
+    if _TEXTURE_LIMIT:
+        return _TEXTURE_LIMIT
+    limit = 4096
+    try:
+        from kivy.graphics.opengl import GL_MAX_TEXTURE_SIZE, glGetIntegerv
+
+        found = int(glGetIntegerv(GL_MAX_TEXTURE_SIZE)[0])
+        if found > 64:
+            limit = found
+    except Exception:
+        pass
+    _TEXTURE_LIMIT = max(1024, min(limit - 64, 8192))
+    logger.info("Ticker texture limit is %d px.", _TEXTURE_LIMIT)
+    return _TEXTURE_LIMIT
 
 
 def _scale() -> float:
@@ -60,8 +81,9 @@ class _Badge(Label):
 class CrawlStrip(Widget):
     """Clips one line of text and slides a repeated copy through the card.
 
-    The line is several labels. One label for 25 headlines is wider than the
-    GPU texture limit, and that label is drawn blank.
+    Pieces stay under the GPU texture limit. They are drawn as rectangles on
+    this widget, and each frame only moves one translation. Moving a label
+    widget per piece, every frame, is what makes the crawl stutter on a Pi 4.
     """
 
     def __init__(self, font_name: str, font_size: float, color: list, **kwargs):
@@ -71,11 +93,16 @@ class CrawlStrip(Widget):
         self._offset = 0.0
         self._half = 0.0
         self._layout_width = -1
+        self._layout_height = -1
         self._retry_at = 0.0
         self._font_size = float(font_size)
         self._color = list(color)
         self._char_budget = 0
-        self._labels: list[Label] = []
+        self._glyphs: list[tuple[Rectangle, float, float]] = []
+        # Piece text -> (texture, width, height, CoreLabel). Both loop copies
+        # share one texture. The label has to stay alive: the texture fills
+        # from it, and a context reload asks it to draw again.
+        self._rendered: dict[str, tuple] = {}
         self._probe = Label(
             text="",
             font_size=self._font_size,
@@ -87,14 +114,16 @@ class CrawlStrip(Widget):
         )
         _assign_font(self._probe, font_name)
         with self.canvas.before:
-            StencilPush()
-            Color(*CARD)
-            self._clip = Rectangle()
-            StencilUse()
+            self._scissor = ScissorPush(x=0, y=0, width=1, height=1)
+            PushMatrix()
+            self._translate = Translate(0, 0, 0)
+            # The card behind this row leaves the brush transparent. The glyph
+            # color is already in the texture, so the brush has to be white.
+            Color(1, 1, 1, 1)
+            self._batch = InstructionGroup()
         with self.canvas.after:
-            StencilUnUse()
-            self._clip_end = Rectangle()
-            StencilPop()
+            PopMatrix()
+            ScissorPop()
         self.bind(pos=self._sync_clip, size=self._sync_clip)
         self._clock = Clock.schedule_interval(self._tick, 0)
         self.bind(parent=self._on_parent)
@@ -130,36 +159,44 @@ class CrawlStrip(Widget):
             self._clock = Clock.schedule_interval(self._tick, 0)
 
     def _sync_clip(self, *_args) -> None:
-        self._clip.pos = self.pos
-        self._clip.size = self.size
-        self._clip_end.pos = self.pos
-        self._clip_end.size = self.size
-        if int(self.width) != self._layout_width:
+        width_changed = int(self.width) != self._layout_width
+        height_changed = int(self.height) != self._layout_height
+        if width_changed or height_changed:
             self._compose(reset_offset=False)
         else:
-            self._place()
+            self._apply_scroll()
 
     def _compose(self, reset_offset: bool) -> None:
         if reset_offset:
             self._offset = 0.0
+        # Keep the previous textures until the new line is ready to draw.
+        previous = self._rendered
+        self._rendered = {}
         pieces = self._pieces(self._source)
         if self._scroll and pieces:
             cycle, cycle_width = self._cycle(pieces)
             if cycle_width <= 1 and self._source:
+                self._rendered = previous
                 self._half = 0.0
                 self._layout_width = -1
-                self._place()
+                self._apply_scroll()
                 return
             shown = cycle + cycle
-            self._half = cycle_width
-            if self._half > 1:
-                self._offset %= self._half
         else:
             shown = pieces
-            self._half = 0.0
+            cycle_width = 0.0
         self._rebuild(shown)
+        if self._scroll and self._glyphs:
+            count = len(self._glyphs) // 2
+            self._half = sum(item[1] for item in self._glyphs[:count])
+        else:
+            self._half = cycle_width
+        if self._half > 1:
+            self._offset %= self._half
         self._layout_width = int(self.width)
-        self._place()
+        self._layout_height = int(self.height)
+        self._layout_glyphs()
+        self._apply_scroll()
 
     def _pieces(self, text: str) -> list[str]:
         if not text:
@@ -174,13 +211,13 @@ class CrawlStrip(Widget):
             return self._char_budget
         sample = self._width_of("W" * 32)
         per = sample / 32 if sample > 1 else 16.0
-        self._char_budget = max(8, int(_MAX_TEXTURE / per))
+        self._char_budget = max(8, int(_texture_limit() / per))
         return self._char_budget
 
     def _shrink(self, piece: str) -> list[str]:
         if not piece:
             return []
-        if len(piece) == 1 or self._width_of(piece) <= _MAX_TEXTURE:
+        if len(piece) == 1 or self._width_of(piece) <= _texture_limit():
             return [piece]
         return [
             narrower
@@ -199,54 +236,73 @@ class CrawlStrip(Widget):
             cycle.append(_LOOP_GAP)
         return cycle, copies * span
 
+    def _render_piece(self, text: str) -> tuple | None:
+        cached = self._rendered.get(text)
+        if cached is not None:
+            return cached
+        core = CoreLabel(
+            text=text,
+            font_size=self._font_size,
+            font_name=self._probe.font_name or "Roboto",
+            color=tuple(self._color),
+        )
+        core.refresh()
+        tex = core.texture
+        if tex is None or tex.width < 1 or tex.height < 1:
+            return None
+        rendered = (tex, float(tex.width), float(tex.height), core)
+        self._rendered[text] = rendered
+        return rendered
+
     def _rebuild(self, pieces: list[str]) -> None:
-        for label in self._labels:
-            self.remove_widget(label)
-        self._labels = []
-        height = max(self.height, 1)
+        self._batch.clear()
+        self._glyphs = []
+        used: dict[str, tuple] = {}
         for piece in pieces:
-            label = Label(
-                text=piece,
-                font_size=self._font_size,
-                color=list(self._color),
-                font_name=self._probe.font_name,
-                size_hint=(None, None),
-                halign="left",
-                valign="middle",
-                markup=False,
-            )
-            label.text_size = (None, height)
-            label.texture_update()
-            self._labels.append(label)
-            self.add_widget(label)
+            rendered = self._render_piece(piece)
+            if rendered is None:
+                continue
+            tex, width, height, _core = rendered
+            used[piece] = rendered
+            rect = Rectangle(texture=tex, size=(width, height), pos=(0, 0))
+            self._batch.add(rect)
+            self._glyphs.append((rect, width, height))
+        self._rendered = used
+
+    def _layout_glyphs(self) -> None:
+        row_h = max(self.height, 1.0)
+        x = 0.0
+        for rect, width, height in self._glyphs:
+            rect.pos = (x, max(0.0, (row_h - height) * 0.5))
+            rect.size = (width, height)
+            x += width
+
+    def _apply_scroll(self) -> None:
+        # The clip is in window pixels and is not moved by the matrix, so the
+        # line can slide while the visible row stays still.
+        x, y = self.to_window(self.x, self.y)
+        self._scissor.pos = (int(round(x)), int(round(y)))
+        self._scissor.size = (
+            max(0, int(round(self.width))),
+            max(0, int(round(self.height))),
+        )
+        self._translate.xyz = (self.x - self._offset, self.y, 0)
 
     def _width_of(self, text: str) -> float:
-        probe = self._probe
-        probe.text = text
-        probe.font_size = self._font_size
-        probe.text_size = (None, None)
-        probe.texture_update()
-        return float(probe.texture_size[0])
+        rendered = self._render_piece(text)
+        if rendered is None:
+            return 0.0
+        return rendered[1]
 
     def _tick(self, dt: float) -> None:
-        if self._scroll and self._half <= 1 and self._source and self.width > 1:
-            if time.monotonic() >= self._retry_at:
+        if not self._scroll or self._half <= 1:
+            if self._scroll and self._source and self.width > 1 and time.monotonic() >= self._retry_at:
                 self._retry_at = time.monotonic() + 0.25
                 self._compose(reset_offset=False)
-        elif self._scroll and self._half > 1:
-            self._offset = (self._offset + _SPEED * _scale() * dt) % self._half
-        self._place()
-
-    def _place(self) -> None:
-        height = max(self.height, 1)
-        x = self.x - self._offset
-        for label in self._labels:
-            if label.text_size[1] != height:
-                label.text_size = (None, height)
-            width = max(float(label.texture_size[0]), 1.0)
-            label.size = (width, self.height)
-            label.pos = (x, self.y)
-            x += width
+            return
+        self._offset = (self._offset + _SPEED * _scale() * dt) % self._half
+        # One matrix update per frame. The glyph rectangles stay where they are.
+        self._translate.x = self.x - self._offset
 
 
 class NewsTickerCard(Card):

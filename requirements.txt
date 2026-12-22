@@ -1,5 +1,11 @@
 # Python 3.14.
 # libcairo2 is required for the gw-* icon sets.
+# macOS has no Kivy wheel for Python 3.15, so pip builds from source and
+# disables the window unless SDL2 is present. Install it, then build Kivy
+# against Homebrew instead of the missing /Library/Frameworks copies:
+#   brew install sdl2 sdl2_image sdl2_ttf sdl2_mixer pkg-config
+#   PKG_CONFIG_PATH="$(brew --prefix readline)/lib/pkgconfig" \
+#     USE_OSX_FRAMEWORKS=0 pip install -r requirements.txt
 kivy>=2.3.1
 requests>=2.31
 PyYAML>=6
