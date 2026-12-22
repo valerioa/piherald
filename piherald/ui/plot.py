@@ -24,10 +24,11 @@ class LineChart(Widget):
         self._font = "Roboto"
         self._text = list(TEXT)
         self._label = list(MUTED)
-        self._tick_px = design_px(13)
+        self._value_px = design_px(11)
+        self._time_px = design_px(11)
         self._ylabels: list[Label] = []
         self._xlabels: list[Label] = []
-        self._note = _axis_label("", self._tick_px, self._label, self._font)
+        self._note = _axis_label("", self._value_px, self._label, self._font)
         self._note.opacity = 0
         # Lines live in their own group. Clearing the widget canvas would
         # detach the tick labels, and a later resize would leave them blank.
@@ -36,12 +37,21 @@ class LineChart(Widget):
         self.add_widget(self._note)
         self.bind(pos=self._redraw, size=self._redraw)
 
-    def show(self, chart: Chart, font: str, textcolor, labelcolor, tick_px: float) -> None:
+    def show(
+        self,
+        chart: Chart,
+        font: str,
+        textcolor,
+        labelcolor,
+        value_px: float,
+        time_px: float,
+    ) -> None:
         self.chart = chart
         self._font = font or "Roboto"
         self._text = list(textcolor)
         self._label = list(labelcolor)
-        self._tick_px = tick_px
+        self._value_px = value_px
+        self._time_px = time_px
         self._redraw()
 
     def _redraw(self, *_args) -> None:
@@ -57,10 +67,11 @@ class LineChart(Widget):
             self._show_note("Forecast plot is unavailable")
             return
         self._note.opacity = 0
-        tick_px = self._tick_px
-        label_w = tick_px * 3.2
-        left = max(tick_px * 3.4, design_px(40))
-        bottom = tick_px * 1.9
+        value_px = self._value_px
+        time_px = self._time_px
+        label_w = time_px * 3.2
+        left = max(value_px * 3.4, design_px(40))
+        bottom = time_px * 1.9
         top = design_px(6)
         # Half a label on the right keeps the last hour or day inside the card.
         right = max(design_px(8), label_w * 0.5)
@@ -99,16 +110,16 @@ class LineChart(Widget):
                     continue
                 segment.extend((x_of(point_index), y_of(value)))
             _stroke(self._lines, segment)
-        self._place_y(ticks, y_of, x0, left, tick_px, y0, y1)
-        self._place_x(chart.labels, x_of, y0, tick_px, x1 - x0)
+        self._place_y(ticks, y_of, x0, left, value_px, y0, y1)
+        self._place_x(chart.labels, x_of, y0, time_px, x1 - x0)
 
-    def _place_y(self, ticks, y_of, x0, left, tick_px, y0, y1) -> None:
-        width = max(left - design_px(8), tick_px * 2)
-        height = tick_px * 1.4
+    def _place_y(self, ticks, y_of, x0, left, value_px, y0, y1) -> None:
+        width = max(left - design_px(8), value_px * 2)
+        height = value_px * 1.4
         for index, tick in enumerate(ticks):
             label = self._take(self._ylabels, index)
             label.text = _tick_text(self.chart.y_kind if self.chart else "", tick)
-            label.font_size = tick_px
+            label.font_size = value_px
             label.color = self._label
             label.halign = "right"
             label.size = (width, height)
@@ -120,12 +131,12 @@ class LineChart(Widget):
             assign_font(label, self._font)
         self._hide(self._ylabels[len(ticks):])
 
-    def _place_x(self, labels, x_of, y0, tick_px, plot_width) -> None:
+    def _place_x(self, labels, x_of, y0, time_px, plot_width) -> None:
         count = len(labels)
         if count == 0:
             return
-        text_w = tick_px * 3.2
-        height = tick_px * 1.4
+        text_w = time_px * 3.2
+        height = time_px * 1.4
         slot = plot_width / max(count - 1, 1)
         stride = 2 if count > 8 and slot < text_w else 1
         shown = 0
@@ -135,7 +146,7 @@ class LineChart(Widget):
             label = self._take(self._xlabels, shown)
             shown += 1
             label.text = text
-            label.font_size = tick_px
+            label.font_size = time_px
             label.color = self._label
             label.halign = "center"
             label.valign = "middle"
@@ -150,14 +161,14 @@ class LineChart(Widget):
 
     def _take(self, pool: list[Label], index: int) -> Label:
         while len(pool) <= index:
-            label = _axis_label("", self._tick_px, self._label, self._font)
+            label = _axis_label("", self._value_px, self._label, self._font)
             pool.append(label)
             self.add_widget(label)
         return pool[index]
 
     def _show_note(self, text: str) -> None:
         self._note.text = text
-        self._note.font_size = self._tick_px
+        self._note.font_size = self._value_px
         self._note.color = self._label
         self._note.size = self.size
         self._note.pos = self.pos
@@ -204,13 +215,20 @@ class PlotCard(Card):
         self.title.text = chart.title
         self._apply_chrome()
         face = self.spec.face
-        self.chart.show(chart, face.font, face.textcolor, face.labelcolor, _tick_px(face.size))
+        self.chart.show(
+            chart,
+            face.font,
+            face.textcolor,
+            face.labelcolor,
+            design_px(face.size) * face.scales.value_scale,
+            design_px(face.size) * face.scales.time_scale,
+        )
 
     def _apply_chrome(self) -> None:
         if self.spec is None:
             return
         face = self.spec.face
-        size = design_px(face.size)
+        size = design_px(face.size) * face.scales.title_scale
         self.title.font_size = size
         self.title.height = size * 1.6
         self.title.color = list(face.labelcolor)
@@ -220,7 +238,14 @@ class PlotCard(Card):
         self._apply_chrome()
         if self.chart.chart is not None and self.spec is not None:
             face = self.spec.face
-            self.chart.show(self.chart.chart, face.font, face.textcolor, face.labelcolor, _tick_px(face.size))
+            self.chart.show(
+                self.chart.chart,
+                face.font,
+                face.textcolor,
+                face.labelcolor,
+                design_px(face.size) * face.scales.value_scale,
+                design_px(face.size) * face.scales.time_scale,
+            )
 
 
 def _heading(spec: PlotSpec) -> str:
@@ -231,10 +256,6 @@ def _heading(spec: PlotSpec) -> str:
     if spec.value == "temperature":
         return "High and low"
     return "Precipitation"
-
-
-def _tick_px(size: int) -> float:
-    return max(design_px(11), design_px(size) * 0.85)
 
 
 def _tick_text(kind: str, value: float) -> str:

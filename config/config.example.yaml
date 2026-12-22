@@ -53,12 +53,26 @@ news:
 # gw-v1, gw-v2, and gw-v3 use the light drawings.
 # background 0 keeps the flat card. 1 shows the weather photograph.
 # background_opacity fades that photograph. Lower values leave more of the card, so the type is easier to read.
+# Text scales belong on current, nexthours, nextdays, and the two plots. 1.0 draws that class at size.
 cards:
   background_set: gnome-weather
   icon_set: kivy
   current:
     font: Roboto
     size: 16
+    # place is the place name. status is the status line.
+    # value is the large reading, the temperature today.
+    # condition is the weather name. feels is "Feels like". moon is the moon phase.
+    # caption names Sunrise, Sunset, Moonrise, Moonset, Pressure, and Humidity.
+    # fact is the time or number beside each caption.
+    place_scale: 1.5
+    status_scale: 0.9
+    value_scale: 3.2
+    condition_scale: 1.3
+    feels_scale: 0.95
+    moon_scale: 0.95
+    caption_scale: 1.0
+    fact_scale: 1.05
     textcolor: white
     labelcolor: turquoise
     background: 1
@@ -67,6 +81,13 @@ cards:
     hours: 12
     font: Roboto
     size: 16
+    # Scales multiply size. 1.0 draws that class at size.
+    # title is the heading. hour is Now or 14. value is the main reading, the temperature today.
+    # precipitation_prob is the chance of precipitation.
+    title_scale: 1.0
+    hour_scale: 1.0
+    value_scale: 1.0
+    precipitation_prob_scale: 1.0
     textcolor: white
     labelcolor: turquoise
     background: 1
@@ -76,10 +97,21 @@ cards:
     frequency: 1h
     font: Roboto
     size: 16
+    # title is the heading. value is the y-axis reading. time is the hour or day.
+    title_scale: 1.0
+    value_scale: 0.85
+    time_scale: 0.85
   nextdays:
     days: 5
     font: Roboto
     size: 16
+    # title is the heading. day is the weekday.
+    # high and low are the temperatures. precip is the precipitation amount.
+    title_scale: 1.0
+    day_scale: 1.15
+    high_scale: 1.2
+    low_scale: 1.0
+    precip_scale: 0.9
     textcolor: white
     labelcolor: turquoise
     background: 1
@@ -89,6 +121,10 @@ cards:
     frequency: 1d
     font: Roboto
     size: 16
+    # title is the heading. value is the y-axis reading. time is the hour or day.
+    title_scale: 1.0
+    value_scale: 0.85
+    time_scale: 0.85
   map:
     brightness: 1.8
     radar_transparency: 0.47

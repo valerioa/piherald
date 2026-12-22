@@ -285,8 +285,9 @@ class CurrentCard(Card):
         label.height = dp(20) if text else 0
         label.opacity = 1 if text else 0
         if self._face is not None and text:
-            label.font_size = design_px(self._face.size) * 0.9
-            label.height = design_px(self._face.size) * 1.25
+            status_px = _class_px(self._face, self._face.scales.status_scale)
+            label.font_size = status_px
+            label.height = _box(status_px, 0.9, 1.25)
             assign_font(label, self._face.font)
 
     def _on_height(self, *_args) -> None:
@@ -297,27 +298,34 @@ class CurrentCard(Card):
         face = self._face
         if face is None:
             return
-        base = design_px(face.size)
+        scales = face.scales
         text = list(face.textcolor)
         label = list(face.labelcolor)
-        self.ids.place_label.apply_type(face.font, base * 1.5, text, base * 1.8)
+        place_px = _class_px(face, scales.place_scale)
+        self.ids.place_label.apply_type(face.font, place_px, text, _box(place_px, 1.5, 1.8))
         status = self.ids.status_label
         if status.text:
-            status.font_size = base * 0.9
-            status.height = base * 1.25
+            status_px = _class_px(face, scales.status_scale)
+            status.font_size = status_px
+            status.height = _box(status_px, 0.9, 1.25)
             assign_font(status, face.font)
             if not self._status_warning:
                 status.color = label
         else:
             status.height = 0
-        _paint(self.ids.temp_label, face.font, base * 3.2, text, None)
-        self.ids.temp_row.height = base * 3.6
-        self.ids.now_glyph.width = base * 3.6
-        _paint(self.ids.condition_label, face.font, base * 1.3, text, base * 1.6)
+        value_px = _class_px(face, scales.value_scale)
+        value_box = _box(value_px, 3.2, 3.6)
+        _paint(self.ids.temp_label, face.font, value_px, text, None)
+        self.ids.temp_row.height = value_box
+        self.ids.now_glyph.width = value_box
+        condition_px = _class_px(face, scales.condition_scale)
+        _paint(self.ids.condition_label, face.font, condition_px, text, _box(condition_px, 1.3, 1.6))
         feels = self.ids.feels_label
-        _paint(feels, face.font, base * 0.95, label, base * 1.3 if feels.text else 0)
+        feels_px = _class_px(face, scales.feels_scale)
+        _paint(feels, face.font, feels_px, label, _box(feels_px, 0.95, 1.3) if feels.text else 0)
         phase = self.ids.phase_label
-        _paint(phase, face.font, base * 0.95, label, base * 1.3 if phase.text else 0)
+        moon_px = _class_px(face, scales.moon_scale)
+        _paint(phase, face.font, moon_px, label, _box(moon_px, 0.95, 1.3) if phase.text else 0)
         phase.opacity = 1 if phase.text else 0
         captions = (
             self.ids.sunrise_caption,
@@ -327,7 +335,7 @@ class CurrentCard(Card):
             self.ids.pressure_caption,
             self.ids.humidity_caption,
         )
-        values = (
+        facts = (
             self.ids.sunrise_value,
             self.ids.sunset_value,
             self.ids.moonrise_value,
@@ -335,11 +343,13 @@ class CurrentCard(Card):
             self.ids.pressure_value,
             self.ids.humidity_value,
         )
+        caption_px = _class_px(face, scales.caption_scale)
+        fact_px = _class_px(face, scales.fact_scale)
         for caption in captions:
-            _paint(caption, face.font, base, label, None)
-        for value in values:
-            _paint(value, face.font, base * 1.05, text, None)
-        row_height = base * 1.55
+            _paint(caption, face.font, caption_px, label, None)
+        for fact in facts:
+            _paint(fact, face.font, fact_px, text, None)
+        row_height = _box(max(caption_px, fact_px), 1.05, 1.55)
         self.ids.facts.row_default_height = row_height
         self.ids.facts.height = row_height * 3
         self._apply_background()
@@ -396,7 +406,7 @@ class HourlyCard(Card):
 
     def _restyle_title(self) -> None:
         if self._face is not None:
-            _style_title(self.ids.title, self._face)
+            _style_title(self.ids.title, self._face, self._face.scales.title_scale)
 
     def _on_height(self, *_args) -> None:
         if self._face is None:
@@ -439,7 +449,7 @@ class DailyCard(Card):
 
     def _restyle_title(self) -> None:
         if self._face is not None:
-            _style_title(self.ids.title, self._face)
+            _style_title(self.ids.title, self._face, self._face.scales.title_scale)
 
     def _on_height(self, *_args) -> None:
         if self._face is None:
@@ -622,12 +632,17 @@ def _hour_column(
         column.add_widget(_fitted(format_temp(point.temperature, units), dp(22), sp(16), TEXT))
         column.add_widget(_fitted(format_pop(point.precip_probability), dp(18), sp(12), MUTED))
         return column
-    base = design_px(face.size)
-    pop = max(design_px(11), base * 0.85)
-    column.add_widget(_fitted(hour, base * 1.35, base, list(face.labelcolor), face.font))
+    hour_px = _class_px(face, face.scales.hour_scale)
+    value_px = _class_px(face, face.scales.value_scale)
+    precip_px = _class_px(face, face.scales.precipitation_prob_scale)
+    column.add_widget(_fitted(hour, hour_px * 1.35, hour_px, list(face.labelcolor), face.font))
     column.add_widget(_weather_icon(point.weather_code, icon_set, night))
-    column.add_widget(_fitted(format_temp(point.temperature, units), base * 1.35, base, list(face.textcolor), face.font))
-    column.add_widget(_fitted(format_pop(point.precip_probability), pop * 1.35, pop, list(face.labelcolor), face.font))
+    column.add_widget(
+        _fitted(format_temp(point.temperature, units), value_px * 1.35, value_px, list(face.textcolor), face.font)
+    )
+    column.add_widget(
+        _fitted(format_pop(point.precip_probability), precip_px * 1.35, precip_px, list(face.labelcolor), face.font)
+    )
     return column
 
 
@@ -648,13 +663,30 @@ def _day_column(
         column.add_widget(_fitted(format_temp(point.temp_min, units), dp(24), sp(18), MUTED))
         column.add_widget(_fitted(format_precip(point.precip, units), dp(22), sp(15), MUTED))
         return column
-    base = design_px(face.size)
-    small = max(design_px(11), base * 0.9)
-    column.add_widget(_fitted(point.date.strftime("%a"), base * 1.45, base * 1.15, list(face.textcolor), face.font))
+    scales = face.scales
+    day_px = _class_px(face, scales.day_scale)
+    high_px = _class_px(face, scales.high_scale)
+    low_px = _class_px(face, scales.low_scale)
+    precip_px = _class_px(face, scales.precip_scale)
+    column.add_widget(
+        _fitted(point.date.strftime("%a"), _box(day_px, 1.15, 1.45), day_px, list(face.textcolor), face.font)
+    )
     column.add_widget(_weather_icon(point.weather_code, icon_set, False))
-    column.add_widget(_fitted(format_temp(point.temp_max, units), base * 1.45, base * 1.2, list(face.textcolor), face.font))
-    column.add_widget(_fitted(format_temp(point.temp_min, units), base * 1.3, base, list(face.labelcolor), face.font))
-    column.add_widget(_fitted(format_precip(point.precip, units), small * 1.35, small, list(face.labelcolor), face.font))
+    column.add_widget(
+        _fitted(
+            format_temp(point.temp_max, units),
+            _box(high_px, 1.2, 1.45),
+            high_px,
+            list(face.textcolor),
+            face.font,
+        )
+    )
+    column.add_widget(
+        _fitted(format_temp(point.temp_min, units), _box(low_px, 1.0, 1.3), low_px, list(face.labelcolor), face.font)
+    )
+    column.add_widget(
+        _fitted(format_precip(point.precip, units), precip_px * 1.35, precip_px, list(face.labelcolor), face.font)
+    )
     return column
 
 
@@ -713,8 +745,18 @@ def _note(text: str, face: CardFace | None = None) -> Label:
     return label
 
 
-def _style_title(label: Label, face: CardFace) -> None:
-    size = design_px(face.size)
+def _class_px(face: CardFace, scale: float) -> float:
+    """Pixels for one text class. Scale 1 matches the card size."""
+    return design_px(face.size) * scale
+
+
+def _box(font_px: float, old_font: float, old_box: float) -> float:
+    """Label or row height that keeps the old padding as the font scale changes."""
+    return font_px * (old_box / old_font)
+
+
+def _style_title(label: Label, face: CardFace, scale: float = 1.0) -> None:
+    size = _class_px(face, scale)
     _paint(label, face.font, size, list(face.labelcolor), size * 1.6)
 
 

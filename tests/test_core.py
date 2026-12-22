@@ -875,6 +875,80 @@ class CardConfigTests(unittest.TestCase):
             self._load("cards:\n  nexthours:\n    background_opacity: 1.4\n")
         self.assertIn("full strength", str(opaque.exception))
 
+    def test_nexthours_text_scales_multiply_size(self):
+        cfg = self._load(
+            "\n".join(
+                [
+                    "cards:",
+                    "  nexthours:",
+                    "    size: 20",
+                    "    title_scale: 1",
+                    "    hour_scale: 1.25",
+                    "    value_scale: 0.5",
+                    "    precipitation_prob_scale: 2",
+                    "  nexthours_plot:",
+                    "    value: temperature",
+                    "    frequency: 1h",
+                ]
+            )
+        )
+        scales = cfg.cards.hourly.scales
+        self.assertEqual(scales.title_scale, 1.0)
+        self.assertAlmostEqual(scales.hour_scale, 1.25)
+        self.assertAlmostEqual(scales.value_scale, 0.5)
+        self.assertAlmostEqual(scales.precipitation_prob_scale, 2.0)
+        self.assertEqual(cfg.cards.hourly_plot.face.scales.title_scale, 1.0)
+        self.assertAlmostEqual(cfg.cards.hourly_plot.face.scales.value_scale, 0.85)
+        self.assertAlmostEqual(cfg.cards.hourly_plot.face.scales.time_scale, 0.85)
+        omitted = self._load("cards:\n  nexthours:\n    size: 16\n")
+        self.assertEqual(omitted.cards.hourly.scales.hour_scale, 1.0)
+        self.assertEqual(omitted.cards.hourly.scales.precipitation_prob_scale, 1.0)
+        with self.assertRaises(ConfigError) as low:
+            self._load("cards:\n  nexthours:\n    title_scale: 0\n")
+        self.assertIn("size", str(low.exception))
+        with self.assertRaises(ConfigError) as elsewhere:
+            self._load("cards:\n  current:\n    hour_scale: 2\n")
+        self.assertIn("not a text class", str(elsewhere.exception))
+
+    def test_current_daily_and_plot_text_scales(self):
+        cfg = self._load(
+            "\n".join(
+                [
+                    "cards:",
+                    "  current:",
+                    "    place_scale: 2",
+                    "    value_scale: 4",
+                    "    fact_scale: 0.8",
+                    "  nextdays:",
+                    "    day_scale: 1.4",
+                    "    precip_scale: 0.5",
+                    "  nextdays_plot:",
+                    "    value: temperature",
+                    "    time_scale: 1.5",
+                ]
+            )
+        )
+        current = cfg.cards.current.scales
+        self.assertEqual(current.place_scale, 2.0)
+        self.assertEqual(current.value_scale, 4.0)
+        self.assertAlmostEqual(current.fact_scale, 0.8)
+        self.assertAlmostEqual(current.condition_scale, 1.3)
+        daily = cfg.cards.daily.scales
+        self.assertAlmostEqual(daily.day_scale, 1.4)
+        self.assertAlmostEqual(daily.precip_scale, 0.5)
+        self.assertAlmostEqual(daily.high_scale, 1.2)
+        self.assertEqual(daily.title_scale, 1.0)
+        plot = cfg.cards.daily_plot.face.scales
+        self.assertAlmostEqual(plot.time_scale, 1.5)
+        self.assertAlmostEqual(plot.value_scale, 0.85)
+        self.assertEqual(plot.title_scale, 1.0)
+        bare = self._load("cards:\n  current:\n    size: 16\n  nextdays:\n    size: 12\n")
+        self.assertAlmostEqual(bare.cards.current.scales.value_scale, 3.2)
+        self.assertAlmostEqual(bare.cards.daily.scales.precip_scale, 0.9)
+        with self.assertRaises(ConfigError) as plot_key:
+            self._load("cards:\n  nexthours_plot:\n    value: temperature\n    place_scale: 2\n")
+        self.assertIn("not a text class", str(plot_key.exception))
+
     def test_background_set_selects_a_data_directory(self):
         cfg = self._load("cards:\n  background_set: grok-generated\n")
         self.assertEqual(cfg.cards.background_set, "grok-generated")

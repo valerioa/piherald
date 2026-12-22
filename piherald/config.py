@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import yaml
@@ -81,6 +81,108 @@ class NewsConfig:
     rows: tuple[NewsRow, ...] = ()
 
 
+# 1 draws a class at the card size. A default is the size that class used before.
+_SCALE_LOW = 0.1
+_SCALE_HIGH = 8.0
+_SCALE_DEFAULTS: dict[str, dict[str, float]] = {
+    "current": {
+        "place_scale": 1.5,
+        "status_scale": 0.9,
+        "value_scale": 3.2,
+        "condition_scale": 1.3,
+        "feels_scale": 0.95,
+        "moon_scale": 0.95,
+        "caption_scale": 1.0,
+        "fact_scale": 1.05,
+    },
+    "hourly": {
+        "title_scale": 1.0,
+        "hour_scale": 1.0,
+        "value_scale": 1.0,
+        "precipitation_prob_scale": 1.0,
+    },
+    "daily": {
+        "title_scale": 1.0,
+        "day_scale": 1.15,
+        "high_scale": 1.2,
+        "low_scale": 1.0,
+        "precip_scale": 0.9,
+    },
+    "plot": {
+        "title_scale": 1.0,
+        "value_scale": 0.85,
+        "time_scale": 0.85,
+    },
+}
+
+
+@dataclass(frozen=True)
+class CurrentScales:
+    """Font multipliers for the current-conditions card. 1 draws at ``size``.
+
+    ``place`` is the place name. ``status`` is the status line.
+    ``value`` is the large reading. It is the temperature today.
+    ``condition`` is the weather name, such as "Clear".
+    ``feels`` is the "Feels like" line. ``moon`` is the moon-phase line.
+    ``caption`` names Sunrise, Sunset, Moonrise, Moonset, Pressure, and Humidity.
+    ``fact`` is the time or number beside each caption.
+    """
+
+    place_scale: float = 1.5
+    status_scale: float = 0.9
+    value_scale: float = 3.2
+    condition_scale: float = 1.3
+    feels_scale: float = 0.95
+    moon_scale: float = 0.95
+    caption_scale: float = 1.0
+    fact_scale: float = 1.05
+
+
+@dataclass(frozen=True)
+class HourlyScales:
+    """Font multipliers for the next-hours card. 1 draws at ``size``.
+
+    ``title`` is the heading, such as "Next 12 hours".
+    ``hour`` is the column hour, "Now" or "14".
+    ``value`` is the main reading on the hour. It is the temperature today.
+    ``precipitation_prob`` is the chance of precipitation.
+    """
+
+    title_scale: float = 1.0
+    hour_scale: float = 1.0
+    value_scale: float = 1.0
+    precipitation_prob_scale: float = 1.0
+
+
+@dataclass(frozen=True)
+class DailyScales:
+    """Font multipliers for the next-days card. 1 draws at ``size``.
+
+    ``title`` is the heading, such as "Next 5 days".
+    ``day`` is the weekday. ``high`` and ``low`` are the temperatures.
+    ``precip`` is the precipitation amount.
+    """
+
+    title_scale: float = 1.0
+    day_scale: float = 1.15
+    high_scale: float = 1.2
+    low_scale: float = 1.0
+    precip_scale: float = 0.9
+
+
+@dataclass(frozen=True)
+class PlotScales:
+    """Font multipliers for a forecast plot. 1 draws at ``size``.
+
+    ``title`` is the heading. ``value`` is the y-axis reading.
+    ``time`` is the hour or day along the x axis.
+    """
+
+    title_scale: float = 1.0
+    value_scale: float = 0.85
+    time_scale: float = 0.85
+
+
 @dataclass(frozen=True)
 class CardFace:
     """Type on one card. ``size`` is pixels on a 1200px-tall screen."""
@@ -91,6 +193,7 @@ class CardFace:
     labelcolor: tuple[float, float, float, float] = (64 / 255, 224 / 255, 208 / 255, 1.0)
     background: int = 0
     background_opacity: float = 0.55
+    scales: CurrentScales | HourlyScales | DailyScales | PlotScales = field(default_factory=HourlyScales)
 
 
 @dataclass(frozen=True)
@@ -518,7 +621,7 @@ def _cards(section: object) -> CardsConfig:
             if faces[slot] is not None:
                 raise ConfigError(f"cards lists the {_slot_name(slot)} more than once.")
             block = _block(section, name)
-            faces[slot] = _face_from(block, f"cards.{name}", CardFace())
+            faces[slot] = _face_from(block, f"cards.{name}", CardFace(), slot)
             continue
         if name in _PLOT_KEYS:
             slot = _PLOT_KEYS[name]
@@ -647,7 +750,7 @@ def _block(section: dict, key: str) -> dict:
     raise ConfigError(f"cards.{key} must be a mapping.")
 
 
-def _face_from(mapping: dict, name: str, fallback: CardFace) -> CardFace:
+def _face_from(mapping: dict, name: str, fallback: CardFace, scale_for: str) -> CardFace:
     font_value = _field(mapping, "font", None)
     if font_value is None or str(font_value).strip() == "":
         font = fallback.font
@@ -687,6 +790,7 @@ def _face_from(mapping: dict, name: str, fallback: CardFace) -> CardFace:
             1.0,
             "0 hides the photograph and 1 shows it at full strength.",
         )
+    text_scales = _text_scales(mapping, name, scale_for)
     return CardFace(
         font=font,
         size=size,
@@ -694,7 +798,38 @@ def _face_from(mapping: dict, name: str, fallback: CardFace) -> CardFace:
         labelcolor=labelcolor,
         background=background,
         background_opacity=background_opacity,
+        scales=text_scales,
     )
+
+
+def _text_scales(mapping: dict, name: str, kind: str) -> CurrentScales | HourlyScales | DailyScales | PlotScales:
+    defaults = _SCALE_DEFAULTS[kind]
+    allowed = set(defaults)
+    known = {key for fields in _SCALE_DEFAULTS.values() for key in fields}
+    for key in mapping:
+        normalized = str(key).strip().lower()
+        if normalized in known and normalized not in allowed:
+            raise ConfigError(f"{name}.{normalized} is not a text class on this card.")
+    values: dict[str, float] = {}
+    for key, default in defaults.items():
+        raw = _field(mapping, key, None)
+        if raw is None or raw == "":
+            values[key] = default
+            continue
+        values[key] = _bounded_float(
+            raw,
+            f"{name}.{key}",
+            _SCALE_LOW,
+            _SCALE_HIGH,
+            "1 draws this text at size. Smaller shrinks it and larger enlarges it.",
+        )
+    if kind == "current":
+        return CurrentScales(**values)
+    if kind == "hourly":
+        return HourlyScales(**values)
+    if kind == "daily":
+        return DailyScales(**values)
+    return PlotScales(**values)
 
 
 def _plot(mapping: dict, name: str, span: str, sibling: CardFace | None) -> PlotSpec:
@@ -719,7 +854,7 @@ def _plot(mapping: dict, name: str, span: str, sibling: CardFace | None) -> Plot
             raise ConfigError(f"{name} frequency must be a number of hours, like 1h or 2h.") from None
         raise ConfigError(f"{name} frequency must be a number of days, like 1d.") from None
     fallback = sibling if sibling is not None else CardFace(size=14)
-    face = _face_from(mapping, name, fallback)
+    face = _face_from(mapping, name, fallback, "plot")
     return PlotSpec(value=value, step=step, span=span, face=face)
 
 
