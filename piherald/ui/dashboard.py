@@ -455,6 +455,8 @@ class MapCard(Card):
 
 class Dashboard(BoxLayout):
     def __init__(self, **kwargs):
+        # Kv adds the cards during super(), and add_widget asks for this.
+        self._still = None
         super().__init__(**kwargs)
         self._tickers: list = []
         self._cards: CardsConfig | None = None
@@ -462,6 +464,24 @@ class Dashboard(BoxLayout):
         self.wake_touch = None
         self.place_query = None
         self.ids.now_card.place_query = self._relay_place
+
+    def cache_still_frame(self) -> None:
+        """Draw the cards once and blit them while the tickers scroll."""
+        if self._still is not None:
+            return
+        from piherald.ui.still import StillFrame
+
+        self._still = StillFrame(self)
+
+    def add_widget(self, widget, index=0, canvas=None):
+        super().add_widget(widget, index=index, canvas=canvas)
+        if self._still is not None and not getattr(widget, "scrolls", False):
+            self._still.adopt(widget)
+
+    def remove_widget(self, widget):
+        if self._still is not None:
+            self._still.release(widget)
+        super().remove_widget(widget)
 
     @property
     def map(self) -> MapWidget:

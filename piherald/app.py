@@ -86,6 +86,8 @@ class PiHeraldApp(App):
         self._schedule_sleep_edge()
         Clock.schedule_interval(self._sleep_poll, 15)
         self._arm_screenshot()
+        # After the tickers exist, so they stay on the live layer.
+        self.dashboard.cache_still_frame()
         return self.dashboard
 
     def on_stop(self):

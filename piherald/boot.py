@@ -104,11 +104,11 @@ def configure(argv: list[str]) -> None:
     Config.set("kivy", "exit_on_escape", "0")
     Config.set("graphics", "resizable", "1")
     if sys.platform != "darwin":
-        # The ticker redraws the whole window every frame. On the Pi 4,
-        # multisampling that 1920x1200 frame drops frames and the crawl stutters.
-        # Vsync keeps the steps locked to the panel refresh.
+        # Each crawl frame blits the full panel. Multisampling that blit
+        # drops frames on the Pi 4. Vsync locks the steps to the refresh.
         Config.set("graphics", "multisamples", "0")
         Config.set("graphics", "vsync", "1")
+        Config.set("graphics", "maxfps", "60")
     if size is not None:
         # A named geometry is the layout resolution. Retina displays put two
         # pixels behind each point, so the SDL window is opened at half size

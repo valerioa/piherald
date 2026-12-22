@@ -306,6 +306,9 @@ class CrawlStrip(Widget):
 
 
 class NewsTickerCard(Card):
+    # The dashboard caches every other card. This one has to stay live.
+    scrolls = True
+
     def __init__(self, country: str, font_name: str, font_size: float, color: list, **kwargs):
         self._design_size = float(font_size)
         self._color = list(color)

@@ -10,7 +10,7 @@ import time
 
 from kivy.clock import Clock
 from kivy.core.image import Image as CoreImage
-from kivy.graphics import Color, Rectangle, RenderContext, StencilPop, StencilPush, StencilUnUse, StencilUse
+from kivy.graphics import Color, Rectangle, RenderContext, ScissorPop, ScissorPush
 from kivy.properties import NumericProperty, StringProperty
 from kivy.uix.floatlayout import FloatLayout
 from kivy.uix.relativelayout import RelativeLayout
@@ -138,13 +138,12 @@ class MapWidget(FloatLayout):
         with self.canvas.before:
             Color(*_map_bg())
             self._bg = Rectangle(pos=self.pos, size=self.size)
-            StencilPush()
-            self._clip = Rectangle(pos=self.pos, size=self.size)
-            StencilUse()
+            # Tiles hang off the edge while panning. A scissor keeps them in
+            # the card, including when the card is drawn into the still frame.
+            # The Pi's framebuffer objects do not give Kivy a working stencil.
+            self._clip = ScissorPush(pos=(0, 0), size=(1, 1))
         with self.canvas.after:
-            StencilUnUse()
-            self._clip_end = Rectangle(pos=self.pos, size=self.size)
-            StencilPop()
+            ScissorPop()
         self.bind(pos=self._sync_clip, size=self._on_size)
         self.bind(latitude=self._request_sync, longitude=self._request_sync, zoom=self._request_sync)
         self._sync_clip()
@@ -251,10 +250,12 @@ class MapWidget(FloatLayout):
     def _sync_clip(self, *_args) -> None:
         self._bg.pos = self.pos
         self._bg.size = self.size
-        self._clip.pos = self.pos
-        self._clip.size = self.size
-        self._clip_end.pos = self.pos
-        self._clip_end.size = self.size
+        x, y = self.to_window(self.x, self.y)
+        self._clip.pos = (int(round(x)), int(round(y)))
+        self._clip.size = (
+            max(0, int(round(self.width))),
+            max(0, int(round(self.height))),
+        )
 
     def set_network_paused(self, paused: bool) -> None:
         """Stop map and radar downloads. Cached tiles stay where they are."""
