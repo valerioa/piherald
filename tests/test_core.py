@@ -17,7 +17,7 @@ from piherald.boot import (
     window_size,
 )
 from piherald.config import ConfigError, NewsRow, load_config
-from piherald.display import set_panel_power, wlr_commands
+from piherald.display import set_panel_power
 from piherald.touchfilter import DropDuplicateTouch, skip_xinput
 from piherald.paths import CONFIG_PATH
 from piherald.sleep import (
@@ -1203,14 +1203,14 @@ class SleepTests(unittest.TestCase):
         )
         self.assertEqual(calls, [])
 
-    def test_panel_power_uses_wlr_randr_then_backlight(self):
+    def test_panel_power_blanks_with_wlopm_and_leaves_the_session_up(self):
         calls: list[list[str]] = []
 
         def run(args):
             calls.append(args)
-            if args == ["wlr-randr"]:
-                return _CommandResult(0, 'HDMI-A-1 "panel"\n  Enabled: yes\n')
-            return _CommandResult(0, "")
+            if args[:1] == ["wlopm"]:
+                return _CommandResult(0, "")
+            return _CommandResult(1, "")
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -1219,29 +1219,20 @@ class SleepTests(unittest.TestCase):
             power = panel / "bl_power"
             power.write_text("0", encoding="utf-8")
             tool = set_panel_power(False, run=run, platform="linux", backlight_root=root)
-            self.assertEqual(tool, "wlr-randr")
+            self.assertEqual(tool, "wlopm")
             self.assertEqual(power.read_text(encoding="utf-8"), "4")
-            self.assertEqual(
-                calls,
-                [["wlr-randr"], ["wlr-randr", "--output", "HDMI-A-1", "--off"]],
-            )
-            self.assertEqual(
-                wlr_commands('HDMI-A-1 "panel"\n', True),
-                [["wlr-randr", "--output", "HDMI-A-1", "--on"]],
-            )
+            self.assertEqual(calls, [["wlopm", "--off", "*"]])
 
-    def test_panel_power_skips_xrandr_when_wlr_randr_is_missing(self):
+    def test_panel_power_does_not_disable_the_output_without_wlopm(self):
         calls: list[list[str]] = []
 
         def run(args):
             calls.append(args)
-            if args[:2] == ["vcgencmd", "display_power"]:
-                return _CommandResult(0, "")
             return _CommandResult(1, "")
 
         tool = set_panel_power(True, run=run, platform="linux", backlight_root=Path("/missing"))
-        self.assertEqual(tool, "vcgencmd")
-        self.assertEqual(calls, [["wlr-randr"], ["vcgencmd", "display_power", "1"]])
+        self.assertIsNone(tool)
+        self.assertEqual(calls, [["wlopm", "--on", "*"]])
 
 
 class ApiConfigTests(unittest.TestCase):

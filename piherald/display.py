@@ -1,8 +1,10 @@
 """Turn the attached panel on or off.
 
-The Mac display is left alone. On the Pi the output is switched with
-wlr-randr, because the session is Wayland. The backlight is powered down
-as well so the panel can sleep.
+The Mac display is left alone. On the Pi the panel is powered with wlopm.
+That blanks the output without removing it, so the Wayland session stays
+logged in. Disabling the output with wlr-randr returns the desktop to the
+login screen. The backlight is powered down as well when the kernel
+exposes one.
 """
 
 from __future__ import annotations
@@ -40,33 +42,12 @@ def set_panel_power(
     return tool or light
 
 
-def wlr_commands(listing: str, on: bool) -> list[list[str]]:
-    flag = "--on" if on else "--off"
-    return [["wlr-randr", "--output", name, flag] for name in _wlr_names(listing)]
-
-
 def _try_outputs(on: bool, run) -> str | None:
-    listed = run(["wlr-randr"])
-    if _ok(listed):
-        commands = wlr_commands(getattr(listed, "stdout", "") or "", on)
-        if commands and _any_ok(commands, run):
-            return "wlr-randr"
-    power = "1" if on else "0"
-    result = run(["vcgencmd", "display_power", power])
-    if _ok(result):
-        return "vcgencmd"
+    # '*' is an output name for wlopm, not a shell glob. It covers every panel.
+    flag = "--on" if on else "--off"
+    if _ok(run(["wlopm", flag, "*"])):
+        return "wlopm"
     return None
-
-
-def _wlr_names(listing: str) -> list[str]:
-    names: list[str] = []
-    for line in listing.splitlines():
-        if not line or line[0].isspace():
-            continue
-        name = line.split(" ", 1)[0].strip()
-        if name:
-            names.append(name)
-    return names
 
 
 def _set_backlight(on: bool, root: Path) -> bool:
@@ -83,13 +64,6 @@ def _set_backlight(on: bool, root: Path) -> bool:
             continue
         changed = True
     return changed
-
-
-def _any_ok(commands: list[list[str]], run) -> bool:
-    worked = False
-    for command in commands:
-        worked = _ok(run(command)) or worked
-    return worked
 
 
 def _ok(result: object) -> bool:
