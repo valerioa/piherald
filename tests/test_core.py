@@ -17,7 +17,7 @@ from piherald.boot import (
     window_size,
 )
 from piherald.config import ConfigError, NewsRow, load_config
-from piherald.display import set_panel_power, wlr_commands, xrandr_commands
+from piherald.display import set_panel_power, wlr_commands
 from piherald.paths import CONFIG_PATH
 from piherald.sleep import (
     PEEK_MINUTES,
@@ -1225,13 +1225,22 @@ class SleepTests(unittest.TestCase):
                 [["wlr-randr"], ["wlr-randr", "--output", "HDMI-A-1", "--off"]],
             )
             self.assertEqual(
-                xrandr_commands("HDMI-1 connected primary\nHDMI-2 disconnected\n", True),
-                [["xrandr", "--output", "HDMI-1", "--auto"]],
-            )
-            self.assertEqual(
                 wlr_commands('HDMI-A-1 "panel"\n', True),
                 [["wlr-randr", "--output", "HDMI-A-1", "--on"]],
             )
+
+    def test_panel_power_skips_xrandr_when_wlr_randr_is_missing(self):
+        calls: list[list[str]] = []
+
+        def run(args):
+            calls.append(args)
+            if args[:2] == ["vcgencmd", "display_power"]:
+                return _CommandResult(0, "")
+            return _CommandResult(1, "")
+
+        tool = set_panel_power(True, run=run, platform="linux", backlight_root=Path("/missing"))
+        self.assertEqual(tool, "vcgencmd")
+        self.assertEqual(calls, [["wlr-randr"], ["vcgencmd", "display_power", "1"]])
 
 
 class ApiConfigTests(unittest.TestCase):

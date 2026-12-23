@@ -131,17 +131,30 @@
         halign: "left"
         valign: "middle"
         text_size: self.size
-    Label:
-        id: phase_label
-        text: ""
+    BoxLayout:
+        id: phase_row
         size_hint_y: None
         height: 0
         opacity: 0
-        font_size: sp(15)
-        color: theme.MUTED
-        halign: "left"
-        valign: "middle"
-        text_size: self.size
+        spacing: dp(8)
+        Label:
+            id: phase_caption
+            text: "Moon"
+            size_hint_x: None
+            width: self.texture_size[0]
+            text_size: None, self.height
+            font_size: sp(15)
+            color: theme.MUTED
+            halign: "left"
+            valign: "middle"
+        Label:
+            id: phase_value
+            text: ""
+            font_size: sp(15)
+            color: theme.TEXT
+            halign: "left"
+            valign: "middle"
+            text_size: self.size
     GridLayout:
         id: facts
         cols: 4

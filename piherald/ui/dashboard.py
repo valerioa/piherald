@@ -260,13 +260,13 @@ class CurrentCard(Card):
         self.ids.moonset_value.text = format_clock(snap.sun.moonset)
         self.ids.pressure_value.text = format_pressure(current.pressure_hpa, snap.units)
         self.ids.humidity_value.text = format_humidity(current.humidity)
-        phase = self.ids.phase_label
+        phase = self.ids.phase_row
         if snap.sun.moon_phase:
-            phase.text = f"Moon  {snap.sun.moon_phase}"
+            self.ids.phase_value.text = snap.sun.moon_phase
             phase.height = dp(22)
             phase.opacity = 1
         else:
-            phase.text = ""
+            self.ids.phase_value.text = ""
             phase.height = 0
             phase.opacity = 0
         if self._face is not None:
@@ -323,10 +323,13 @@ class CurrentCard(Card):
         feels = self.ids.feels_label
         feels_px = _class_px(face, scales.feels_scale)
         _paint(feels, face.font, feels_px, label, _box(feels_px, 0.95, 1.3) if feels.text else 0)
-        phase = self.ids.phase_label
+        phase = self.ids.phase_row
         moon_px = _class_px(face, scales.moon_scale)
-        _paint(phase, face.font, moon_px, label, _box(moon_px, 0.95, 1.3) if phase.text else 0)
-        phase.opacity = 1 if phase.text else 0
+        shown = bool(self.ids.phase_value.text)
+        _paint(self.ids.phase_caption, face.font, moon_px, label, None)
+        _paint(self.ids.phase_value, face.font, moon_px, text, None)
+        phase.height = _box(moon_px, 0.95, 1.3) if shown else 0
+        phase.opacity = 1 if shown else 0
         captions = (
             self.ids.sunrise_caption,
             self.ids.sunset_caption,
