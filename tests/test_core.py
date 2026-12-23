@@ -18,7 +18,7 @@ from piherald.boot import (
 )
 from piherald.config import ConfigError, NewsRow, load_config
 from piherald.display import set_panel_power, wlr_commands
-from piherald.touchfilter import DropDuplicateTouch
+from piherald.touchfilter import DropDuplicateTouch, skip_xinput
 from piherald.paths import CONFIG_PATH
 from piherald.sleep import (
     PEEK_MINUTES,
@@ -1421,6 +1421,27 @@ class DuplicateTouchTests(unittest.TestCase):
         second = filt.process([("begin", copy), ("end", mouse), ("end", copy)])
         self.assertEqual([touch.uid for _kind, touch in first], ["mouse"])
         self.assertEqual([touch.uid for _kind, touch in second], ["mouse"])
+
+    def test_xinput_is_not_queried(self):
+        import kivy.input.providers.probesysfs as probesysfs
+
+        original = probesysfs.query_xinput
+        previous = probesysfs._cache_xinput
+        ran = []
+
+        def boom():
+            ran.append(True)
+
+        probesysfs.query_xinput = boom
+        probesysfs._cache_xinput = None
+        try:
+            skip_xinput()
+            probesysfs.query_xinput()
+            self.assertEqual(ran, [])
+            self.assertEqual(probesysfs._cache_xinput, [])
+        finally:
+            probesysfs.query_xinput = original
+            probesysfs._cache_xinput = previous
 
 
 class CrawlSplitTests(unittest.TestCase):

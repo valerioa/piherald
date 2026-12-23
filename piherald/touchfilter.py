@@ -65,8 +65,25 @@ class DropDuplicateTouch:
         Logger.info("Touch: one tap arrived twice. The extra copy is ignored.")
 
 
+def skip_xinput() -> None:
+    """Do not ask xinput which devices are mice.
+
+    Kivy runs ``xinput`` while probing the touchscreen. On the Pi that client
+    talks to Xwayland and prints a warning for every device. The sysfs
+    capability check already tells a touchscreen from a mouse.
+    """
+    import kivy.input.providers.probesysfs as probesysfs
+
+    def query_xinput() -> None:
+        if probesysfs._cache_xinput is None:
+            probesysfs._cache_xinput = []
+
+    probesysfs.query_xinput = query_xinput
+
+
 def install() -> None:
     """Register the filter before Kivy builds its input processors."""
     from kivy.input.postproc import kivy_postproc_modules
 
+    skip_xinput()
     kivy_postproc_modules.setdefault("dedupe", DropDuplicateTouch())
