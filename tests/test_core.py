@@ -18,6 +18,7 @@ from piherald.boot import (
 )
 from piherald.config import ConfigError, NewsRow, load_config
 from piherald.display import set_panel_power, wlr_commands
+from piherald.touchfilter import DropDuplicateTouch
 from piherald.paths import CONFIG_PATH
 from piherald.sleep import (
     PEEK_MINUTES,
@@ -1376,6 +1377,50 @@ class ApiConfigTests(unittest.TestCase):
             with self.assertRaises(ConfigError) as caught:
                 load_config(path)
             self.assertIn("30m", str(caught.exception))
+
+
+class _Tap:
+    def __init__(self, uid, sx, sy, started):
+        self.uid = uid
+        self.sx = sx
+        self.sy = sy
+        self.time_start = started
+
+
+class DuplicateTouchTests(unittest.TestCase):
+    def test_one_tap_from_two_devices_is_kept_once(self):
+        filt = DropDuplicateTouch()
+        mouse = _Tap("mouse", 0.40, 0.20, 10.0)
+        copy = _Tap("touch", 0.402, 0.201, 10.01)
+        kept = filt.process(
+            [("begin", mouse), ("begin", copy), ("end", mouse), ("end", copy)]
+        )
+        self.assertEqual([touch.uid for _kind, touch in kept], ["mouse", "mouse"])
+
+    def test_a_pinch_keeps_both_fingers(self):
+        filt = DropDuplicateTouch()
+        first = _Tap("a", 0.30, 0.50, 10.0)
+        second = _Tap("b", 0.55, 0.50, 10.01)
+        kept = filt.process([("begin", first), ("begin", second)])
+        self.assertEqual([touch.uid for _kind, touch in kept], ["a", "b"])
+
+    def test_a_later_tap_on_the_same_key_is_kept(self):
+        filt = DropDuplicateTouch()
+        first = _Tap("a", 0.40, 0.20, 10.0)
+        second = _Tap("b", 0.40, 0.20, 10.20)
+        kept = filt.process(
+            [("begin", first), ("end", first), ("begin", second), ("end", second)]
+        )
+        self.assertEqual([touch.uid for _kind, touch in kept], ["a", "a", "b", "b"])
+
+    def test_a_copy_that_arrives_in_the_next_batch_is_dropped(self):
+        filt = DropDuplicateTouch()
+        mouse = _Tap("mouse", 0.40, 0.20, 10.0)
+        copy = _Tap("touch", 0.40, 0.20, 10.02)
+        first = filt.process([("begin", mouse)])
+        second = filt.process([("begin", copy), ("end", mouse), ("end", copy)])
+        self.assertEqual([touch.uid for _kind, touch in first], ["mouse"])
+        self.assertEqual([touch.uid for _kind, touch in second], ["mouse"])
 
 
 class CrawlSplitTests(unittest.TestCase):

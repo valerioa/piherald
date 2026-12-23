@@ -129,3 +129,8 @@ def configure(argv: list[str]) -> None:
         Config.set("graphics", "fullscreen", "auto")
         Config.set("graphics", "width", str(PANEL_SIZE[0]))
         Config.set("graphics", "height", str(PANEL_SIZE[1]))
+    # The touchscreen is also reported as a mouse click. Without this, one
+    # key press on the virtual keyboard inserts two characters.
+    from piherald.touchfilter import install
+
+    install()
