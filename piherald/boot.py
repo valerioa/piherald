@@ -86,16 +86,23 @@ def parse_geometry(text: str) -> tuple[int, int]:
 def configure(argv: list[str]) -> None:
     global requested_layout, cache_news
     os.environ.setdefault("KIVY_NO_ARGS", "1")
+    # Before Kivy installs its handlers, so the startup lines carry a time.
+    from piherald.log import install_log_timestamps, now_stamp
+
+    install_log_timestamps()
     try:
         size, explicit = window_request(argv)
     except UsageError as exc:
-        print(f"piherald: {exc}", file=sys.stderr)
+        print(f"{now_stamp()} piherald: {exc}", file=sys.stderr)
         raise SystemExit(2) from exc
     requested_layout = size if explicit else None
     cache_news = news_cache_only(argv)
 
     from kivy.config import Config
 
+    # The import above flushes Kivy's startup lines. Stamp again so a handler
+    # created during that import uses the same clock.
+    install_log_timestamps()
     Config.set("kivy", "log_level", "info")
     # A tap on the place name types a city or ZIP. Dock a virtual keyboard
     # and keep a real keyboard working. Its dismiss key is Escape, so Escape

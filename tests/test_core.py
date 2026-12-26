@@ -18,6 +18,7 @@ from piherald.boot import (
 )
 from piherald.config import ConfigError, NewsRow, load_config
 from piherald.display import set_panel_power
+from piherald.log import install_log_timestamps
 from piherald.touchfilter import DropDuplicateTouch, skip_xinput
 from piherald.paths import CONFIG_PATH
 from piherald.sleep import (
@@ -1433,6 +1434,118 @@ class DuplicateTouchTests(unittest.TestCase):
         finally:
             probesysfs.query_xinput = original
             probesysfs._cache_xinput = previous
+
+
+class LogStampTests(unittest.TestCase):
+    def test_every_log_line_starts_with_a_timestamp(self):
+        import logging
+        import re
+
+        install_log_timestamps()
+        import kivy.logger  # noqa: F401  (handlers exist only after this)
+
+        install_log_timestamps()
+        message = "Sleep marker for the log stamp"
+        logger = logging.getLogger("piherald.test.logstamp")
+        record = logger.makeRecord(logger.name, logging.INFO, __file__, 1, message, (), None)
+        console = _kivy_handler("ConsoleHandler")
+        line = console.format(record)
+        self.assertRegex(line, r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} \[INFO")
+        self.assertIn(message, line)
+        self.assertEqual(len(re.findall(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}", line)), 1)
+
+        stderr_record = logger.makeRecord(
+            logger.name, logging.WARNING, __file__, 1, "stderr: panel stayed off", (), None
+        )
+        self.assertTrue(console.filter(stderr_record))
+        stderr_line = console.format(stderr_record)
+        self.assertRegex(stderr_line, r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} \[WARNING\]")
+        self.assertIn("panel stayed off", stderr_line)
+
+        file_handler = _kivy_handler("FileHandler")
+        self.assertEqual(file_handler.format(record), line)
+        import io
+
+        saved = type(file_handler).fd
+        buf = io.StringIO()
+        type(file_handler).fd = buf
+        try:
+            file_handler._write_message(record)
+        finally:
+            type(file_handler).fd = saved
+        self.assertEqual(buf.getvalue(), line + "\n")
+
+    def test_a_traceback_keeps_its_timestamp(self):
+        import logging
+        import sys
+
+        install_log_timestamps()
+        import kivy.logger  # noqa: F401
+
+        install_log_timestamps()
+        logger = logging.getLogger("piherald.test.logstamp.trace")
+        try:
+            raise RuntimeError("display did not wake")
+        except RuntimeError:
+            record = logger.makeRecord(
+                logger.name,
+                logging.ERROR,
+                __file__,
+                1,
+                "Weather refresh failed",
+                (),
+                sys.exc_info(),
+            )
+        line = _kivy_handler("ConsoleHandler").format(record)
+        self.assertRegex(line.splitlines()[0], r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} \[ERROR")
+        self.assertIn("RuntimeError: display did not wake", line)
+
+    def test_startup_lines_in_the_log_file_are_stamped(self):
+        import subprocess
+        import sys
+
+        code = (
+            "import re\n"
+            "from pathlib import Path\n"
+            "from piherald.log import install_log_timestamps\n"
+            "install_log_timestamps()\n"
+            "import kivy.logger\n"
+            "lines = Path(kivy.logger.FileHandler.filename).read_text().splitlines()\n"
+            "if not lines:\n"
+            "    raise SystemExit('log file is empty')\n"
+            "for line in lines:\n"
+            "    if not re.match(r'\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2} \\[', line):\n"
+            "        raise SystemExit(line)\n"
+        )
+        result = subprocess.run(
+            [sys.executable, "-c", code],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
+
+    def test_a_formatter_that_already_has_a_time_is_not_stamped_twice(self):
+        import logging
+        import re
+
+        install_log_timestamps()
+        record = logging.getLogger("piherald.test.logstamp.once").makeRecord(
+            "piherald.test.logstamp.once", logging.INFO, __file__, 1, "once", (), None
+        )
+        stamped = logging.Formatter("%(asctime)s %(message)s", datefmt="%Y-%m-%d %H:%M:%S")
+        plain = logging.Formatter("%(message)s")
+        self.assertEqual(len(re.findall(r"\d{4}-\d{2}-\d{2}", stamped.format(record))), 1)
+        self.assertRegex(plain.format(record), r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} once$")
+
+
+def _kivy_handler(name: str):
+    import logging
+
+    for handler in logging.root.handlers:
+        if type(handler).__module__ == "kivy.logger" and type(handler).__name__ == name:
+            return handler
+    raise AssertionError(f"no kivy {name}")
 
 
 class CrawlSplitTests(unittest.TestCase):
