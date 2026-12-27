@@ -12,6 +12,7 @@ from piherald.boot import (
     UsageError,
     news_cache_only,
     parse_geometry,
+    skip_xrandr,
     system_size_for,
     window_request,
     window_size,
@@ -1234,6 +1235,17 @@ class SleepTests(unittest.TestCase):
         tool = set_panel_power(True, run=run, platform="linux", backlight_root=Path("/missing"))
         self.assertIsNone(tool)
         self.assertEqual(calls, [["wlopm", "--on", "*"]])
+
+    def test_sdl_does_not_query_xrandr_after_the_panel_powers_down(self):
+        import os
+
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("SDL_VIDEO_X11_XRANDR", None)
+            skip_xrandr(platform="linux")
+            self.assertEqual(os.environ["SDL_VIDEO_X11_XRANDR"], "0")
+            os.environ["SDL_VIDEO_X11_XRANDR"] = "1"
+            skip_xrandr(platform="darwin")
+            self.assertEqual(os.environ["SDL_VIDEO_X11_XRANDR"], "1")
 
 
 class ApiConfigTests(unittest.TestCase):

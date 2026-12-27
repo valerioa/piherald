@@ -83,9 +83,25 @@ def parse_geometry(text: str) -> tuple[int, int]:
     return width, height
 
 
+def skip_xrandr(platform: str | None = None) -> None:
+    """Do not let SDL query XRandR.
+
+    wlopm powers the panel down. SDL, running through Xwayland, then calls
+    RRGetOutputInfo on that output. X treats the output as invalid and its
+    default error handler exits the process: BadRROutput. The panel size is
+    fixed, so SDL does not need XRandR. The variable must be set before SDL
+    initializes.
+    """
+    if (platform or sys.platform) == "darwin":
+        return
+    os.environ["SDL_VIDEO_X11_XRANDR"] = "0"
+
+
 def configure(argv: list[str]) -> None:
     global requested_layout, cache_news
     os.environ.setdefault("KIVY_NO_ARGS", "1")
+    # Before Kivy opens its window. SDL reads this when the video driver starts.
+    skip_xrandr()
     # Before Kivy installs its handlers, so the startup lines carry a time.
     from piherald.log import install_log_timestamps, now_stamp
 
