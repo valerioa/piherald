@@ -16,6 +16,7 @@ from kivy.uix.floatlayout import FloatLayout
 from kivy.uix.relativelayout import RelativeLayout
 from kivy.uix.widget import Widget
 
+from piherald.http_client import DataError
 from piherald.geo import (
     TILE_SIZE,
     clamp_lat,
@@ -385,6 +386,9 @@ class MapWidget(FloatLayout):
         def work() -> None:
             try:
                 fresh = self._radar.refresh()
+            except DataError as exc:
+                logger.warning("RainViewer catalog failed: %s", exc)
+                fresh = None
             except Exception:
                 logger.warning("RainViewer catalog failed", exc_info=True)
                 fresh = None

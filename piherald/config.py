@@ -263,6 +263,7 @@ class AppConfig:
     longitude: float
     units: str
     refresh_minutes: int
+    sun_refresh_minutes: int
     apis: ApiCatalog
     news: NewsConfig
     cards: CardsConfig
@@ -304,13 +305,9 @@ def load_config(path: Path | None = None) -> AppConfig:
     if units not in ("metric", "imperial"):
         raise ConfigError("units must be metric or imperial.")
 
-    refresh = raw.get("refresh_minutes", 10)
-    try:
-        refresh_minutes = int(refresh)
-    except (TypeError, ValueError) as exc:
-        raise ConfigError("refresh_minutes must be a whole number of minutes.") from exc
-    if not 1 <= refresh_minutes <= 24 * 60:
-        raise ConfigError("refresh_minutes must be between 1 and 1440.")
+    refresh_minutes = _minutes(raw.get("refresh_minutes", 10), "refresh_minutes")
+    # Sunrise and moon times change slowly. They do not follow the forecast.
+    sun_refresh_minutes = _minutes(raw.get("sun_refresh_minutes", 60), "sun_refresh_minutes")
 
     try:
         sleeptime = parse_sleeptime(raw.get("sleeptime"))
@@ -322,11 +319,24 @@ def load_config(path: Path | None = None) -> AppConfig:
         longitude=longitude,
         units=units,
         refresh_minutes=refresh_minutes,
+        sun_refresh_minutes=sun_refresh_minutes,
         apis=_apis(raw),
         news=_news(raw.get("news")),
         cards=_cards(_field(raw, "cards", None)),
         sleeptime=sleeptime,
     )
+
+
+def _minutes(value: object, name: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+        raise ConfigError(f"{name} must be a whole number of minutes.")
+    try:
+        minutes = int(value)
+    except ValueError as exc:
+        raise ConfigError(f"{name} must be a whole number of minutes.") from exc
+    if not 1 <= minutes <= 24 * 60:
+        raise ConfigError(f"{name} must be between 1 and 1440.")
+    return minutes
 
 
 def _number(value: object, name: str, low: float, high: float) -> float:

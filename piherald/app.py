@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import os
 import threading
+from dataclasses import replace
 from datetime import datetime
 
 from kivy.app import App
@@ -19,8 +20,9 @@ from piherald.geocode import forward_geocode
 from piherald.http_client import DataError
 from piherald.news import NewsError, load_stories, news_refresh_seconds, story_line
 from piherald.paths import CACHE_DIR
+from piherald.models import Snapshot, SunTimes
 from piherald.quota import install_budget
-from piherald.service import fetch_snapshot
+from piherald.service import fetch_snapshot, fetch_sun_times
 from piherald.sleep import PEEK_MINUTES, in_sleep, next_change, sleep_action, touch_during_sleep
 from piherald.ui.dashboard import Dashboard
 from piherald.ui.theme import BG, TEXT
@@ -48,6 +50,11 @@ class PiHeraldApp(App):
         self._peek_event = None
         self._sleep_event = None
         self._weather_clock = None
+        self._sun_clock = None
+        self._sun_generation = 0
+        self._sun: SunTimes | None = None
+        self._sun_at: tuple[float, float] | None = None
+        self._last_snapshot: Snapshot | None = None
         self._news_clock = None
         self._news_enabled = False
         self._news_cache_logged = False
@@ -81,6 +88,7 @@ class PiHeraldApp(App):
         else:
             self._arm_clocks()
             Clock.schedule_once(lambda _dt: self._load(self.cfg.latitude, self.cfg.longitude), 0.2)
+            Clock.schedule_once(self._load_sun, 0.2)
             if self._news_enabled:
                 Clock.schedule_once(self._load_news, 0.2)
         self._schedule_sleep_edge()
@@ -141,6 +149,9 @@ class PiHeraldApp(App):
         self._weather_clock = Clock.schedule_interval(
             self._periodic, self.cfg.refresh_minutes * 60
         )
+        self._sun_clock = Clock.schedule_interval(
+            self._load_sun, self.cfg.sun_refresh_minutes * 60
+        )
         if self._news_enabled:
             self._news_clock = Clock.schedule_interval(
                 self._load_news,
@@ -151,6 +162,9 @@ class PiHeraldApp(App):
         if self._weather_clock is not None:
             self._weather_clock.cancel()
             self._weather_clock = None
+        if self._sun_clock is not None:
+            self._sun_clock.cancel()
+            self._sun_clock = None
         if self._news_clock is not None:
             self._news_clock.cancel()
             self._news_clock = None
@@ -190,6 +204,7 @@ class PiHeraldApp(App):
         self._cancel_peek_event()
         self._asleep = True
         self._generation += 1
+        self._sun_generation += 1
         self._news_generation += 1
         self._cancel_clocks()
         self.dashboard.set_asleep(True)
@@ -215,6 +230,7 @@ class PiHeraldApp(App):
         self.dashboard.set_asleep(False)
         self._arm_clocks()
         self._load(self.dashboard.map.latitude, self.dashboard.map.longitude)
+        self._load_sun()
         if self._news_enabled:
             self._load_news()
         if touched:
@@ -340,6 +356,7 @@ class PiHeraldApp(App):
                 self.dashboard.map.latitude = hit.latitude
                 self.dashboard.map.longitude = hit.longitude
                 self._load(hit.latitude, hit.longitude, hit.name)
+                self._load_sun()
 
             Clock.schedule_once(deliver, 0)
 
@@ -350,6 +367,7 @@ class PiHeraldApp(App):
             return
         logger.info("Map center %.4f, %.4f", lat, lon)
         self._load(lat, lon)
+        self._load_sun()
 
     def _periodic(self, _dt) -> None:
         if self._asleep or not hasattr(self, "dashboard"):
@@ -378,7 +396,9 @@ class PiHeraldApp(App):
                 if error is not None or snapshot is None:
                     self.dashboard.show_status(_short_error(error), warning=True)
                     return
-                self.dashboard.show_snapshot(snapshot)
+                shown = self._with_sun(snapshot)
+                self._last_snapshot = shown
+                self.dashboard.show_snapshot(shown)
                 self.dashboard.show_status("")
                 logger.info(
                     "Weather ready for %s at %.2f°",
@@ -389,6 +409,45 @@ class PiHeraldApp(App):
             Clock.schedule_once(deliver, 0)
 
         threading.Thread(target=work, name="weather", daemon=True).start()
+
+    def _load_sun(self, _dt=None) -> None:
+        if self._asleep or not hasattr(self, "dashboard"):
+            return
+        lat = self.dashboard.map.latitude
+        lon = self.dashboard.map.longitude
+        self._sun_generation += 1
+        generation = self._sun_generation
+
+        def work() -> None:
+            sun = fetch_sun_times(lat, lon)
+
+            def deliver(_clock_dt) -> None:
+                if generation != self._sun_generation or self._asleep:
+                    return
+                if not hasattr(self, "dashboard"):
+                    return
+                if (self.dashboard.map.latitude, self.dashboard.map.longitude) != (lat, lon):
+                    return
+                if sun is None:
+                    return
+                self._sun = sun
+                self._sun_at = (lat, lon)
+                logger.info("Sunrise and moon times ready")
+                last = self._last_snapshot
+                if last is None or (last.latitude, last.longitude) != (lat, lon):
+                    return
+                shown = replace(last, sun=sun)
+                self._last_snapshot = shown
+                self.dashboard.show_snapshot(shown)
+
+            Clock.schedule_once(deliver, 0)
+
+        threading.Thread(target=work, name="sun", daemon=True).start()
+
+    def _with_sun(self, snapshot: Snapshot) -> Snapshot:
+        if self._sun is None or self._sun_at != (snapshot.latitude, snapshot.longitude):
+            return replace(snapshot, sun=SunTimes.empty())
+        return replace(snapshot, sun=self._sun)
 
     def _arm_screenshot(self) -> None:
         path = os.environ.get("WEATHERTOY_SCREENSHOT")

@@ -174,6 +174,45 @@ class ForecastTests(unittest.TestCase):
         self.assertIsNone(sun.moonset)
         self.assertEqual(sun.moon_phase, "First Quarter")
 
+    def test_a_forecast_refresh_leaves_the_sunrise_service_alone(self):
+        from unittest.mock import patch
+
+        from piherald.models import Current, Forecast
+        from piherald.service import fetch_snapshot
+
+        forecast = Forecast(
+            timezone="America/Denver",
+            current=Current(24.2, None, 10, 1000, 0),
+            hourly=(),
+            daily=(),
+        )
+        cfg = load_config(CONFIG_PATH.parent / "config.example.yaml")
+        with (
+            patch("piherald.service.fetch_forecast", return_value=forecast),
+            patch("piherald.service.fetch_sun", side_effect=AssertionError("sun")),
+        ):
+            snapshot = fetch_snapshot(cfg, 35.6, -106.0, "Santa Fe")
+        self.assertIsNone(snapshot.sun.sunrise)
+
+    def test_a_sun_network_error_is_one_log_line(self):
+        from unittest.mock import patch
+
+        from piherald.service import fetch_sun_times
+
+        with (
+            patch(
+                "piherald.service.fetch_sun",
+                side_effect=DataError("Network error (ConnectionError)."),
+            ),
+            self.assertLogs("piherald", level="WARNING") as logs,
+        ):
+            self.assertIsNone(fetch_sun_times(35.6, -106.0))
+        self.assertEqual(
+            [record.getMessage() for record in logs.records],
+            ["Sunrise and moon times are unavailable: Network error (ConnectionError)."],
+        )
+        self.assertIsNone(logs.records[0].exc_info)
+
     def test_place_name_prefers_city(self):
         self.assertEqual(
             place_name({"address": {"city": "San Francisco", "state": "California"}}),
@@ -319,6 +358,14 @@ class ConfigTests(unittest.TestCase):
             self.assertEqual(cfg.units, "imperial")
             self.assertEqual(cfg.mapbox_token, "abc")
             self.assertEqual(cfg.refresh_minutes, 10)
+            self.assertEqual(cfg.sun_refresh_minutes, 60)
+            path.write_text(
+                "location:\n  latitude: 41.9\n  longitude: 12.5\nsun_refresh_minutes: 0\n",
+                encoding="utf-8",
+            )
+            with self.assertRaises(ConfigError) as caught:
+                load_config(path)
+            self.assertIn("sun_refresh_minutes", str(caught.exception))
             self.assertEqual(cfg.thenews_token, "")
             self.assertEqual(cfg.news.rows, ())
             self.assertIsNone(cfg.cards.current)
@@ -1134,6 +1181,8 @@ class SleepTests(unittest.TestCase):
         example = load_config(CONFIG_PATH.with_name("config.example.yaml"))
         self.assertEqual(example.sleeptime.start, evening.start)
         self.assertEqual(example.sleeptime.end, evening.end)
+        self.assertEqual(example.refresh_minutes, 10)
+        self.assertEqual(example.sun_refresh_minutes, 60)
 
     def test_overnight_and_daytime_windows_flip_on_the_minute(self):
         windows = (

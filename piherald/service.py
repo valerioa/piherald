@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from piherald.config import AppConfig
 from piherald.formatters import format_coords
 from piherald.geocode import reverse_geocode
+from piherald.http_client import DataError
 from piherald.models import Snapshot, SunTimes
 from piherald.open_meteo import fetch_forecast
 from piherald.sun import fetch_sun
@@ -20,7 +21,7 @@ def fetch_snapshot(
     known_place: str | None = None,
 ) -> Snapshot:
     named = " ".join((known_place or "").split())
-    with ThreadPoolExecutor(max_workers=3) as pool:
+    with ThreadPoolExecutor(max_workers=2) as pool:
         weather_job = pool.submit(
             fetch_forecast,
             lat,
@@ -29,25 +30,16 @@ def fetch_snapshot(
             cfg.cards.hours,
             cfg.cards.days,
         )
-        sun_job = pool.submit(fetch_sun, lat, lon)
         # A typed place already came from LocationIQ. Skip a second call.
         place_job = None if named else pool.submit(
             reverse_geocode, lat, lon, cfg.apis.geocoding.api_token
         )
         forecast = weather_job.result()
-        try:
-            sun = sun_job.result()
-        except Exception:
-            logger.warning("Sunrise and moon times are unavailable", exc_info=True)
-            sun = SunTimes.empty()
         if place_job is None:
             place = named
         else:
-            try:
-                place = place_job.result()
-            except Exception:
-                logger.warning("Place name lookup failed", exc_info=True)
-                place = None
+            place = _optional(place_job, "Place name lookup failed", None)
+    # Sunrise and moon times use their own schedule. Leave them empty here.
     return Snapshot(
         latitude=lat,
         longitude=lon,
@@ -57,5 +49,29 @@ def fetch_snapshot(
         current=forecast.current,
         hourly=forecast.hourly,
         daily=forecast.daily,
-        sun=sun,
+        sun=SunTimes.empty(),
     )
+
+
+def fetch_sun_times(lat: float, lon: float) -> SunTimes | None:
+    """Sunrise, sunset, moonrise, and moonset. None when the service misses."""
+    try:
+        return fetch_sun(lat, lon)
+    except DataError as exc:
+        logger.warning("Sunrise and moon times are unavailable: %s", exc)
+        return None
+    except Exception:
+        logger.warning("Sunrise and moon times are unavailable", exc_info=True)
+        return None
+
+
+def _optional(job, message: str, fallback):
+    """Use a side request when it works. A network miss is one log line."""
+    try:
+        return job.result()
+    except DataError as exc:
+        logger.warning("%s: %s", message, exc)
+        return fallback
+    except Exception:
+        logger.warning("%s", message, exc_info=True)
+        return fallback

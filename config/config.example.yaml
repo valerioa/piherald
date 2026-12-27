@@ -13,8 +13,13 @@ location:
 # metric: °C, hPa, millimeters. imperial: °F, inHg, inches.
 units: metric
 
-# How often the cards reload while the app is open.
+# How often the forecast cards reload while the app is open.
 refresh_minutes: 10
+
+# How often sunrise, sunset, moonrise, and moonset reload.
+# The moon phase comes from that same call. This does not reload the forecast.
+# Leave the line out for 60. The value is a whole number from 1 to 1440.
+sun_refresh_minutes: 60
 
 # One row is one call: /v1/news/{class}?locale=&language=&limit={stories}
 # The token is News.ApiToken below. class is top or all.
