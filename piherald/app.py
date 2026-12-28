@@ -22,7 +22,7 @@ from piherald.news import NewsError, load_stories, news_refresh_seconds, story_l
 from piherald.paths import CACHE_DIR
 from piherald.models import Snapshot, SunTimes
 from piherald.quota import install_budget
-from piherald.service import fetch_snapshot, fetch_sun_times
+from piherald.service import fetch_snapshot, fetch_sun_times, reused_place
 from piherald.sleep import PEEK_MINUTES, in_sleep, next_change, sleep_action, touch_during_sleep
 from piherald.ui.dashboard import Dashboard
 from piherald.ui.theme import BG, TEXT
@@ -377,6 +377,9 @@ class PiHeraldApp(App):
     def _load(self, lat: float, lon: float, known_place: str | None = None) -> None:
         if self._asleep:
             return
+        # The forecast reloads on its own timer. The place name does not.
+        if not known_place:
+            known_place = reused_place(self._last_snapshot, lat, lon)
         self._generation += 1
         generation = self._generation
         self.dashboard.show_status("Updating…")

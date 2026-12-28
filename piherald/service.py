@@ -14,6 +14,22 @@ from piherald.sun import fetch_sun
 logger = logging.getLogger("piherald")
 
 
+def reused_place(previous: Snapshot | None, lat: float, lon: float) -> str | None:
+    """Place name to keep when the map has not moved. None asks LocationIQ.
+
+    Coordinates are the same when they match to five decimal places, which is
+    the precision of the reverse-geocode request. A coordinate fallback is not
+    reused, so a missed lookup is tried again on the next refresh.
+    """
+    if previous is None:
+        return None
+    if f"{previous.latitude:.5f}" != f"{lat:.5f}" or f"{previous.longitude:.5f}" != f"{lon:.5f}":
+        return None
+    if previous.place == format_coords(lat, lon):
+        return None
+    return previous.place
+
+
 def fetch_snapshot(
     cfg: AppConfig,
     lat: float,

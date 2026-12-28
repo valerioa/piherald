@@ -2,7 +2,8 @@
 
 The basic plan returns at most 25 stories per request. A fresh cache file is
 served as-is, and a failed request falls back to the last saved stories.
-cache_hours 0 skips the cache: nothing is read, written, or reused.
+cache_hours 0 skips that freshness cache: nothing is read, written, or reused.
+A missed connection still uses the last response saved in cache/api.yaml.
 Asking for fewer stories shortens a longer saved response instead of spending
 a call. The token is never written to the cache or included in an error message.
 """
@@ -17,6 +18,7 @@ from pathlib import Path
 
 import requests
 
+from piherald.api_cache import remember, saved_payload
 from piherald.config import MAX_STORIES, NewsRow
 from piherald.http_client import HEADERS
 from piherald.quota import QuotaError, take
@@ -336,9 +338,9 @@ def _request_json(url: str, params: dict) -> dict:
     try:
         response = requests.get(url, params=params, headers=HEADERS, timeout=12)
     except requests.Timeout:
-        raise NewsError("The news request timed out.") from None
+        return _saved_news(url, params, NewsError("The news request timed out."))
     except requests.RequestException:
-        raise NewsError("The news service is unreachable.") from None
+        return _saved_news(url, params, NewsError("The news service is unreachable."))
     if response.status_code in (401, 403):
         raise NewsError("The thenewsapi token was rejected.")
     if response.status_code in (402, 429):
@@ -351,7 +353,16 @@ def _request_json(url: str, params: dict) -> dict:
         raise NewsError("The news service returned something that was not JSON.") from None
     if not isinstance(payload, dict):
         raise NewsError("The news service returned an unexpected document.")
+    remember(url, params, payload)
     return payload
+
+
+def _saved_news(url: str, params: dict, exc: NewsError) -> dict:
+    """A missed news call uses the last saved response. A rejected token does not."""
+    saved = saved_payload(url, params, str(exc))
+    if not isinstance(saved, dict):
+        raise exc
+    return saved
 
 
 def _check_story_count(row: NewsRow) -> None:

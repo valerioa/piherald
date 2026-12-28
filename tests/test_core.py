@@ -194,6 +194,37 @@ class ForecastTests(unittest.TestCase):
             snapshot = fetch_snapshot(cfg, 35.6, -106.0, "Santa Fe")
         self.assertIsNone(snapshot.sun.sunrise)
 
+    def test_an_unchanged_location_keeps_its_place_name(self):
+        from piherald.models import Current, Snapshot, SunTimes
+        from piherald.service import reused_place
+
+        previous = Snapshot(
+            35.629423,
+            -106.063608,
+            "Santa Fe, New Mexico",
+            "imperial",
+            "America/Denver",
+            Current(70, None, 10, 1000, 0),
+            (),
+            (),
+            SunTimes.empty(),
+        )
+        self.assertEqual(reused_place(previous, 35.629424, -106.063609), "Santa Fe, New Mexico")
+        self.assertIsNone(reused_place(None, 35.629423, -106.063608))
+        self.assertIsNone(reused_place(previous, 35.69, -106.06))
+        unnamed = Snapshot(
+            35.629423,
+            -106.063608,
+            "35.63° N, 106.06° W",
+            "imperial",
+            "America/Denver",
+            previous.current,
+            (),
+            (),
+            SunTimes.empty(),
+        )
+        self.assertIsNone(reused_place(unnamed, 35.629423, -106.063608))
+
     def test_a_sun_network_error_is_one_log_line(self):
         from unittest.mock import patch
 
@@ -1680,6 +1711,90 @@ class QuotaTests(unittest.TestCase):
             get.assert_not_called()
             self.assertIn("call limit", str(caught.exception))
             self.assertNotIn("secret", str(caught.exception))
+
+
+class ApiCacheTests(unittest.TestCase):
+    def test_a_missed_connection_uses_the_saved_response(self):
+        import requests
+
+        from piherald.api_cache import CACHE_FILE
+        from piherald.http_client import get_json
+        from piherald.news import _request_json
+
+        payload = {"timezone": "America/Denver", "current": {"temperature_2m": 70}}
+        news = {"data": [{"title": "Saved headline", "source": "Wire"}]}
+
+        class _Response:
+            status_code = 200
+
+            def __init__(self, body):
+                self._body = body
+
+            def json(self):
+                return self._body
+
+            def raise_for_status(self):
+                return None
+
+        with tempfile.TemporaryDirectory() as directory:
+            cache_file = Path(directory) / "api.yaml"
+            with patch("piherald.api_cache.CACHE_FILE", cache_file):
+                calls = {"n": 0}
+
+                def get(*_args, **_kwargs):
+                    calls["n"] += 1
+                    if calls["n"] == 1:
+                        return _Response(payload)
+                    raise requests.ConnectionError("down")
+
+                with patch("piherald.http_client.requests.get", get):
+                    self.assertEqual(
+                        get_json(
+                            "https://api.open-meteo.com/v1/forecast",
+                            {"latitude": "35.62942", "key": "secret-token"},
+                        ),
+                        payload,
+                    )
+                    with self.assertLogs("piherald.api", level="WARNING") as logs:
+                        again = get_json(
+                            "https://api.open-meteo.com/v1/forecast",
+                            {"latitude": "35.62942", "key": "secret-token"},
+                        )
+                self.assertEqual(again, payload)
+                self.assertEqual(len(logs.records), 1)
+                self.assertIsNone(logs.records[0].exc_info)
+                self.assertIn("api.open-meteo.com", logs.records[0].getMessage())
+                self.assertIn("ConnectionError", logs.records[0].getMessage())
+                stored = cache_file.read_text(encoding="utf-8")
+                self.assertNotIn("secret-token", stored)
+                self.assertIn("America/Denver", stored)
+
+                with self.assertRaises(DataError):
+                    with patch("piherald.http_client.requests.get", side_effect=requests.ConnectionError("down")):
+                        get_json("https://api.open-meteo.com/v1/forecast", {"latitude": "1"})
+
+                def news_get(*_args, **_kwargs):
+                    calls["news"] = calls.get("news", 0) + 1
+                    if calls["news"] == 1:
+                        return _Response(news)
+                    raise requests.ConnectionError("down")
+
+                with patch("piherald.news.requests.get", news_get):
+                    first = _request_json(
+                        "https://api.thenewsapi.com/v1/news/top",
+                        {"api_token": "secret-token", "locale": "us", "limit": 1},
+                    )
+                    with self.assertLogs("piherald.api", level="WARNING") as news_logs:
+                        second = _request_json(
+                            "https://api.thenewsapi.com/v1/news/top",
+                            {"api_token": "secret-token", "locale": "us", "limit": 1},
+                        )
+                self.assertEqual(first, news)
+                self.assertEqual(second, news)
+                self.assertIn("api.thenewsapi.com", news_logs.records[0].getMessage())
+                self.assertIn("unreachable", news_logs.records[0].getMessage())
+                self.assertNotIn("secret-token", cache_file.read_text(encoding="utf-8"))
+                self.assertEqual(CACHE_FILE.name, "api.yaml")
 
 
 class BackgroundTests(unittest.TestCase):
